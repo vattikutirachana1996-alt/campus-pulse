@@ -1,0 +1,14 @@
+{
+  "properties": [
+    {
+      "name": "campuspulse.admin.username",
+      "type": "java.lang.String",
+      "description": "Administrator username, supplied by CAMPUSPULSE_ADMIN_USER."
+    },
+    {
+      "name": "campuspulse.admin.password",
+      "type": "java.lang.String",
+      "description": "Administrator password, supplied by CAMPUSPULSE_ADMIN_PASS."
+    }
+  ]
+}

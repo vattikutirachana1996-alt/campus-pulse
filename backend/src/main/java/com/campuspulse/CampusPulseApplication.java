@@ -1,0 +1,7 @@
+package com.campuspulse;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+@SpringBootApplication
+public class CampusPulseApplication {
+  public static void main(String[] a) { SpringApplication.run(CampusPulseApplication.class, a); }
+}
