@@ -1,15 +1,29 @@
-import { useEffect, useState, useCallback, useMemo } from 'react'
-import { SATHYABAMA_PLACE_GROUPS, COMMON_ROOM_SUGGESTIONS, isClassPlace, PROBLEM_TYPES } from './sathyabamaPlaces.js'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import AuthScreen from './AuthScreen.jsx'
+import ReportForm from './ReportForm.jsx'
+import IssueCard, { CATEGORY_LABELS } from './IssueCard.jsx'
+import AdminAnalytics from './AdminAnalytics.jsx'
+import { StudentDetailsDialog } from './StudentDetails.jsx'
+import {
+  CountUp, Drawer, EmptyState, Icon, Modal, Skeleton, STATUS_LABELS, Toasts,
+  greeting, timeAgo, trackingId, useConfirm, useDismiss, useScrolled, useToasts,
+} from './ui.jsx'
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '') + '/api'
 const AUTH_TOKEN_KEY = 'campuspulse_auth_token'
 const ROLE_STORAGE_KEY = 'campuspulse_role'
 const USERNAME_STORAGE_KEY = 'campuspulse_username'
-const ROLES = [
-  { id: 'STUDENT', label: '🎓 Student' },
-  { id: 'STAFF', label: '👨‍🏫 Staff' },
-  { id: 'ADMIN', label: '🛡️ Admin' },
-]
+const ROLE_LABELS = { ADMIN: 'Administrator', STAFF: 'Staff', STUDENT: 'Student' }
+const ROLE_ICONS = { ADMIN: 'shield-lock-fill', STAFF: 'person-workspace', STUDENT: 'mortarboard-fill' }
+const DEFAULT_VIEW = { STUDENT: 'feed', STAFF: 'queue', ADMIN: 'overview' }
+const PRIORITY_RANK = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 }
+const NOTIFICATION_META = {
+  NEW_ISSUE: ['New complaint', 'plus-circle'],
+  HIGH_PRIORITY_ISSUE: ['Priority alert', 'exclamation-octagon'],
+  STATUS_CHANGED: ['Status update', 'arrow-repeat'],
+  DUPLICATE_REPORT: ['Reported again', 'files'],
+  STAFF_REQUEST: ['Staff request', 'person-plus'],
+}
 
 async function api(path, options) {
   const res = await fetch(API_BASE + path, options)
@@ -29,50 +43,69 @@ async function api(path, options) {
   return data
 }
 
-const COLORS = { CRITICAL: '#dc2626', HIGH: '#ea580c', MEDIUM: '#ca8a04', LOW: '#16a34a' }
-const PRIORITY_RANK = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 }
-const trackingId = id => `CP-${String(id).padStart(6, '0')}`
-
 export default function App() {
   const [authToken, setAuthToken] = useState(() => localStorage.getItem(AUTH_TOKEN_KEY) || '')
   const [role, setRole] = useState(() => localStorage.getItem(ROLE_STORAGE_KEY) || '')
   const [username, setUsername] = useState(() => localStorage.getItem(USERNAME_STORAGE_KEY) || '')
-  const [authMode, setAuthMode] = useState('LOGIN')
-  const [loginType, setLoginType] = useState('USER')
-  const [authForm, setAuthForm] = useState({ username: '', password: '', role: 'STUDENT' })
-  const [loginError, setLoginError] = useState('')
-  const [loggingIn, setLoggingIn] = useState(false)
+  const [sessionError, setSessionError] = useState('')
+  const [profile, setProfile] = useState(null)
+  const [profileComplete, setProfileComplete] = useState(true)
+  const [detailsOpen, setDetailsOpen] = useState(false)
 
   const [issues, setIssues] = useState([])
-  const [stats, setStats] = useState(null)
   const [notifications, setNotifications] = useState([])
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [filter, setFilter] = useState('ALL')
-  const [locationFilter, setLocationFilter] = useState('')
-  const [form, setForm] = useState({ problemType: '', title: '', description: '', place: '', customPlace: '', room: '', photoDataUrl: '', photoName: '' })
-  const [msg, setMsg] = useState('')
-  const [error, setError] = useState('')
+  const [staffRequests, setStaffRequests] = useState([])
+  const [myVotes, setMyVotes] = useState(() => new Set())
   const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
-  const [connected, setConnected] = useState(false)
+
+  const [view, setView] = useState(() => DEFAULT_VIEW[localStorage.getItem(ROLE_STORAGE_KEY)] || 'feed')
+  const [filter, setFilter] = useState('ALL')
+  const [search, setSearch] = useState('')
+  const [reportOpen, setReportOpen] = useState(false)
+  const [photoIssue, setPhotoIssue] = useState(null)
+  const [highlightId, setHighlightId] = useState(null)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
+
+  const notificationMenuRef = useRef(null)
+  const userMenuRef = useRef(null)
+  const cardRefs = useRef(new Map())
+  const { toasts, push: toast, dismiss: dismissToast } = useToasts()
+  const [confirmDialog, confirm] = useConfirm()
+  const scrolled = useScrolled(40)
+
+  // Keep the maroon band exactly as tall as the hero, so the glass stats never spill
+  // onto the light page when the hero stacks on narrow screens.
+  const appRef = useRef(null)
+  const heroObserver = useRef(null)
+  const heroRef = useCallback(node => {
+    heroObserver.current?.disconnect()
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const fit = () => appRef.current?.style.setProperty('--band-h', `${node.offsetTop + node.offsetHeight + 32}px`)
+    heroObserver.current = new ResizeObserver(fit)
+    heroObserver.current.observe(node)
+    fit()
+  }, [])
 
   const admin = role === 'ADMIN' && Boolean(authToken)
   const canManage = (role === 'ADMIN' || role === 'STAFF') && Boolean(authToken)
+  const showError = useCallback(message => toast({ tone: 'error', title: 'Something went wrong', message }), [toast])
 
+  /* ---------- Data loading ---------- */
   const load = useCallback(async () => {
     try {
-      const [issueList, statData] = await Promise.all([api('/issues'), api('/stats')])
+      const issueList = await api('/issues')
       setIssues(Array.isArray(issueList) ? issueList : [])
-      setStats(statData)
-      setConnected(true)
-      setError('')
+      dismissToast('load')
     } catch (err) {
-      setConnected(false)
-      setError(err.message || 'Unable to reach backend server on port 8080')
+      toast({
+        key: 'load', tone: 'error', sticky: true, title: 'Cannot reach the server',
+        message: err.message || 'Unable to reach the backend server.', action: { label: 'Retry', onClick: () => load() },
+      })
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [toast, dismissToast])
 
   const loadNotifications = useCallback(async () => {
     if (!admin) return
@@ -80,224 +113,226 @@ export default function App() {
       const items = await api('/notifications', { headers: { 'X-Auth-Token': authToken } })
       setNotifications(Array.isArray(items) ? items : [])
     } catch (err) {
-      setError(err.message || 'Unable to load notifications')
+      showError(err.message || 'Unable to load notifications')
     }
-  }, [admin, authToken])
+  }, [admin, authToken, showError])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  const loadStaffRequests = useCallback(async () => {
+    if (!admin) return
+    try {
+      const items = await api('/admin/staff-requests', { headers: { 'X-Auth-Token': authToken } })
+      setStaffRequests(Array.isArray(items) ? items : [])
+    } catch (err) {
+      showError(err.message || 'Unable to load staff requests')
+    }
+  }, [admin, authToken, showError])
 
-  useEffect(() => {
-    if (!admin) {
-      setNotifications([])
-      setNotificationsOpen(false)
+  const loadMyVotes = useCallback(async () => {
+    if (!authToken) {
+      setMyVotes(new Set())
       return
     }
-    loadNotifications()
-    const timer = window.setInterval(loadNotifications, 15000)
-    return () => window.clearInterval(timer)
-  }, [admin, loadNotifications])
-
-  useEffect(() => {
-    if (authToken) {
-      api('/auth/verify', { headers: { 'X-Auth-Token': authToken } }).catch(() => {
-        localStorage.removeItem(AUTH_TOKEN_KEY)
-        localStorage.removeItem(ROLE_STORAGE_KEY)
-        localStorage.removeItem(USERNAME_STORAGE_KEY)
-        setAuthToken('')
-        setRole('')
-        setUsername('')
-        setLoginError('Session expired. Please sign in again.')
-      })
+    try {
+      const ids = await api('/votes/mine', { headers: { 'X-Auth-Token': authToken } })
+      setMyVotes(new Set(Array.isArray(ids) ? ids : []))
+    } catch {
+      setMyVotes(new Set())
     }
   }, [authToken])
 
-  const submitAuth = async e => {
-    e.preventDefault()
-    setLoggingIn(true)
-    setLoginError('')
-    try {
-      const path = authMode === 'REGISTER' ? '/auth/register' : '/auth/login'
-      const body = authMode === 'REGISTER'
-        ? { username: authForm.username.trim(), password: authForm.password, role: authForm.role }
-        : { username: authForm.username.trim(), password: authForm.password }
-      const res = await api(path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (authMode === 'LOGIN' && ((loginType === 'ADMIN') !== (res.role === 'ADMIN'))) {
-        await api('/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': res.token } })
-        throw new Error(loginType === 'ADMIN'
-          ? 'These credentials are not an administrator account.'
-          : 'Administrators must use Admin sign-in.')
-      }
-      localStorage.setItem(AUTH_TOKEN_KEY, res.token)
-      localStorage.setItem(ROLE_STORAGE_KEY, res.role)
-      localStorage.setItem(USERNAME_STORAGE_KEY, res.username)
-      setAuthToken(res.token)
-      setRole(res.role)
-      setUsername(res.username)
-      setAuthForm({ username: '', password: '', role: 'STUDENT' })
-      setError('')
-    } catch (err) {
-      setLoginError(err.message || 'Authentication failed')
-    } finally {
-      setLoggingIn(false)
-    }
-  }
+  useEffect(() => { load() }, [load])
+  useEffect(() => { loadMyVotes() }, [loadMyVotes])
 
-  const logout = async () => {
-    if (authToken) {
-      api('/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': authToken } }).catch(() => {})
-    }
+  // Everyone gets a quiet background refresh; admins also get notifications and staff requests.
+  useEffect(() => {
+    if (!authToken) return
+    const refresh = () => { load(); loadNotifications(); loadStaffRequests() }
+    if (admin) { loadNotifications(); loadStaffRequests() }
+    const timer = window.setInterval(refresh, 15000)
+    return () => window.clearInterval(timer)
+  }, [authToken, admin, load, loadNotifications, loadStaffRequests])
+
+  useEffect(() => {
+    if (!authToken) return
+    api('/auth/verify', { headers: { 'X-Auth-Token': authToken } })
+      .then(res => setProfileComplete(res?.profileComplete !== false))
+      .catch(() => {
+        clearSession()
+        setSessionError('Session expired. Please sign in again.')
+      })
+  }, [authToken]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Students: load their college details (shown in the user menu, asked for if missing).
+  useEffect(() => {
+    if (!authToken || role !== 'STUDENT') return
+    api('/me/profile', { headers: { 'X-Auth-Token': authToken } })
+      .then(res => {
+        setProfile(res)
+        if (res && typeof res.profileComplete === 'boolean') setProfileComplete(res.profileComplete)
+      })
+      .catch(() => {})
+  }, [authToken, role])
+
+  const closeNotifications = useCallback(() => setNotificationsOpen(false), [])
+  const closeUserMenu = useCallback(() => setUserMenuOpen(false), [])
+  useDismiss(notificationMenuRef, notificationsOpen, closeNotifications)
+  useDismiss(userMenuRef, userMenuOpen, closeUserMenu)
+
+  // Scroll to and flash a card (after reporting, or when opened from a notification).
+  useEffect(() => {
+    if (highlightId == null) return
+    const t = setTimeout(() => cardRefs.current.get(highlightId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150)
+    const clear = setTimeout(() => setHighlightId(null), 2600)
+    return () => { clearTimeout(t); clearTimeout(clear) }
+  }, [highlightId])
+
+  /* ---------- Session ---------- */
+  const clearSession = () => {
     localStorage.removeItem(AUTH_TOKEN_KEY)
     localStorage.removeItem(ROLE_STORAGE_KEY)
     localStorage.removeItem(USERNAME_STORAGE_KEY)
     setAuthToken('')
     setRole('')
     setUsername('')
+    setProfile(null)
+    setProfileComplete(true)
+    setDetailsOpen(false)
     setNotifications([])
+    setStaffRequests([])
+    setMyVotes(new Set())
     setNotificationsOpen(false)
-    setLoginError('')
-    setMsg('')
-    setError('')
-    setForm({ problemType: '', title: '', description: '', place: '', customPlace: '', room: '', photoDataUrl: '', photoName: '' })
+    setUserMenuOpen(false)
+    setReportOpen(false)
+  }
+
+  const onAuthenticated = res => {
+    localStorage.setItem(AUTH_TOKEN_KEY, res.token)
+    localStorage.setItem(ROLE_STORAGE_KEY, res.role)
+    localStorage.setItem(USERNAME_STORAGE_KEY, res.username)
+    setSessionError('')
+    setAuthToken(res.token)
+    setRole(res.role)
+    setUsername(res.username)
+    setProfileComplete(res.profileComplete !== false)
+    setView(DEFAULT_VIEW[res.role] || 'feed')
+    setFilter('ALL')
+    setSearch('')
+    window.scrollTo({ top: 0 })
+  }
+
+  const logout = () => {
+    if (authToken) api('/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': authToken } }).catch(() => {})
+    clearSession()
+    setSessionError('')
+  }
+
+  const saveDetails = async details => {
+    const res = await api('/me/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Auth-Token': authToken },
+      body: JSON.stringify(details),
+    })
+    const firstTime = !profileComplete
+    setProfile(res)
+    setProfileComplete(true)
+    setDetailsOpen(false)
+    toast({ tone: 'success', title: firstTime ? 'You are all set' : 'Details updated', message: firstTime ? 'Thanks! You can now report and support issues.' : 'Your college details were saved.' })
+  }
+
+  /* ---------- Actions ---------- */
+  const goTo = (next, opts = {}) => {
+    setView(next)
+    setFilter('ALL')
+    setSearch(opts.search || '')
+    if (opts.highlight != null) setHighlightId(opts.highlight)
+    else window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const onReported = issue => {
+    setReportOpen(false)
+    toast({
+      tone: 'success',
+      title: issue.merged ? 'Added to an existing report' : 'Issue reported',
+      message: `Tracking ID ${trackingId(issue.id)} · ${CATEGORY_LABELS[issue.category] || issue.category} · ${issue.priority} priority`
+        + (issue.merged ? '. Someone already reported this at the same place, so your report counts as support for it.' : ''),
+      duration: 8000,
+    })
+    Promise.all([load(), loadMyVotes()]).then(() => goTo('mine', { highlight: issue.id }))
+  }
+
+  const upvote = async id => {
+    try {
+      await api(`/issues/${id}/upvote`, { method: 'POST', headers: { 'X-Auth-Token': authToken } })
+      toast({ tone: 'success', title: 'Thanks for your support', message: `${trackingId(id)} moves up the priority list.`, duration: 3000 })
+      await Promise.all([load(), loadMyVotes()])
+    } catch (err) {
+      showError(err.message || 'Failed to upvote issue')
+    }
+  }
+
+  const setStatus = async (id, value) => {
+    try {
+      await api(`/issues/${id}/status?value=${encodeURIComponent(value)}`, { method: 'PATCH', headers: { 'X-Auth-Token': authToken } })
+      toast({ tone: 'success', title: 'Status updated', message: `${trackingId(id)} is now ${STATUS_LABELS[value]}.`, duration: 3000 })
+      await Promise.all([load(), loadNotifications()])
+    } catch (err) {
+      showError(err.message || 'Failed to update status')
+    }
+  }
+
+  const remove = async id => {
+    const ok = await confirm({ title: `Delete ${trackingId(id)}?`, message: 'This removes the report and its notifications. This cannot be undone.', confirmLabel: 'Delete report', tone: 'danger', icon: 'trash' })
+    if (!ok) return
+    try {
+      await api(`/issues/${id}`, { method: 'DELETE', headers: { 'X-Auth-Token': authToken } })
+      toast({ tone: 'success', title: 'Report deleted', message: trackingId(id), duration: 3000 })
+      await Promise.all([load(), loadNotifications()])
+    } catch (err) {
+      showError(err.message || 'Failed to delete issue')
+    }
+  }
+
+  const decideStaffRequest = async (request, action) => {
+    if (action === 'reject') {
+      const ok = await confirm({ title: `Reject ${request.username}?`, message: 'They will not be able to sign in as staff.', confirmLabel: 'Reject request', tone: 'danger', icon: 'person-x' })
+      if (!ok) return
+    }
+    try {
+      await api(`/admin/staff-requests/${request.id}/${action}`, { method: 'POST', headers: { 'X-Auth-Token': authToken } })
+      setStaffRequests(items => items.filter(item => item.id !== request.id))
+      toast({ tone: 'success', title: action === 'approve' ? 'Staff account approved' : 'Request rejected', message: action === 'approve' ? `${request.username} can now sign in as staff.` : request.username, duration: 3500 })
+    } catch (err) {
+      showError(err.message || 'Unable to update the staff request')
+      loadStaffRequests()
+    }
   }
 
   const markNotificationRead = async notification => {
     try {
-      const updated = await api(`/notifications/${notification.id}/read`, {
-        method: 'PATCH',
-        headers: { 'X-Auth-Token': authToken },
-      })
+      const updated = await api(`/notifications/${notification.id}/read`, { method: 'PATCH', headers: { 'X-Auth-Token': authToken } })
       setNotifications(items => items.map(item => item.id === updated.id ? updated : item))
     } catch (err) {
-      setError(err.message || 'Unable to mark notification as read')
+      showError(err.message || 'Unable to mark notification as read')
     }
   }
 
   const openNotification = async notification => {
     await markNotificationRead(notification)
-    setFilter('ALL')
-    setLocationFilter(trackingId(notification.issueId))
     setNotificationsOpen(false)
+    if (notification.issueId == null) goTo('staff')
+    else goTo('reports', { search: trackingId(notification.issueId), highlight: notification.issueId })
   }
 
   const markAllNotificationsRead = async () => {
     try {
-      await api('/notifications/read-all', {
-        method: 'PATCH',
-        headers: { 'X-Auth-Token': authToken },
-      })
+      await api('/notifications/read-all', { method: 'PATCH', headers: { 'X-Auth-Token': authToken } })
       setNotifications(items => items.map(item => ({ ...item, read: true })))
     } catch (err) {
-      setError(err.message || 'Unable to mark notifications as read')
+      showError(err.message || 'Unable to mark notifications as read')
     }
   }
 
-  const selectedProblem = PROBLEM_TYPES.find(p => p.id === form.problemType) || null
-  const needsClassNumber = isClassPlace(form.place)
-
-  const submit = async e => {
-    e.preventDefault()
-    if (!role) {
-      setError('Please select your role (Student, Staff, or Admin) first.')
-      return
-    }
-    if (!form.problemType) {
-      setError('Please select a Problem Type first.')
-      return
-    }
-    const basePlace = form.place === 'OTHER' ? form.customPlace.trim() : form.place.trim()
-    const rawRoom = form.room.trim()
-    if (!form.title.trim() || !basePlace || !form.description.trim()) {
-      setError('Title, Sathyabama campus place, and description are required.')
-      return
-    }
-    if (needsClassNumber && !rawRoom) {
-      setError(`Please enter the class number for ${basePlace}.`)
-      return
-    }
-    const formattedRoom = needsClassNumber && /^\d+[A-Za-z]?$/.test(rawRoom) ? `Class ${rawRoom}` : rawRoom
-    const location = formattedRoom ? `${basePlace} — ${formattedRoom}` : basePlace
-    const payload = {
-      title: form.title.trim(),
-      description: form.description.trim(),
-      location,
-      category: form.problemType,
-      reportedBy: role,
-      photoDataUrl: form.photoDataUrl,
-      photoName: form.photoName,
-    }
-    setSubmitting(true)
-    setError('')
-    try {
-      const i = await api('/issues', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': authToken },
-        body: JSON.stringify(payload),
-      })
-      setMsg(`Tracking ID: ${trackingId(i.id)} • Reported (${i.category}) • Priority ${i.priority}`
-        + (i.upvotes > 0 ? ' (merged with existing report)' : ''))
-      setForm({ problemType: '', title: '', description: '', place: '', customPlace: '', room: '', photoDataUrl: '', photoName: '' })
-      await load()
-    } catch (err) {
-      setError(err.message || 'Failed to submit issue')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const upvote = async id => {
-    try {
-      await api(`/issues/${id}/upvote`, {
-        method: 'POST',
-        headers: { 'X-Auth-Token': authToken },
-      })
-      await load()
-    } catch (err) {
-      setError(err.message || 'Failed to upvote issue')
-    }
-  }
-
-  const setStatus = async (id, v) => {
-    try {
-      await api(`/issues/${id}/status?value=${encodeURIComponent(v)}`, {
-        method: 'PATCH',
-        headers: { 'X-Auth-Token': authToken },
-      })
-      await Promise.all([load(), loadNotifications()])
-    } catch (err) {
-      setError(err.message || 'Failed to update status')
-    }
-  }
-
-  const remove = async id => {
-    try {
-      await api(`/issues/${id}`, {
-        method: 'DELETE',
-        headers: { 'X-Auth-Token': authToken },
-      })
-      await Promise.all([load(), loadNotifications()])
-    } catch (err) {
-      setError(err.message || 'Failed to delete issue')
-    }
-  }
-
-  const locQuery = locationFilter.trim().toLowerCase()
-  const shown = issues.filter(i => {
-    const statusOk = filter === 'ALL' || i.status === filter
-    const locOk = !locQuery
-      || (i.location || '').toLowerCase().includes(locQuery)
-      || (i.title || '').toLowerCase().includes(locQuery)
-      || (i.reportedBy || '').toLowerCase().includes(locQuery)
-      || trackingId(i.id).toLowerCase().includes(locQuery)
-      || String(i.id).includes(locQuery)
-    return statusOk && locOk
-  })
-
+  /* ---------- Derived data ---------- */
   const analytics = useMemo(() => {
     const now = new Date()
     const dayKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -305,11 +340,7 @@ export default function App() {
       const date = new Date(now)
       date.setHours(0, 0, 0, 0)
       date.setDate(date.getDate() - (6 - index))
-      return {
-        key: dayKey(date),
-        label: date.toLocaleDateString(undefined, { weekday: 'short' }),
-        count: 0,
-      }
+      return { key: dayKey(date), label: date.toLocaleDateString(undefined, { weekday: 'short' }), count: 0 }
     })
     const trendByDay = new Map(trend.map(day => [day.key, day]))
     const statusCounts = { OPEN: 0, IN_PROGRESS: 0, RESOLVED: 0 }
@@ -327,7 +358,6 @@ export default function App() {
       priorityCounts[priority] += 1
       const location = (issue.location || 'Unspecified').split('—')[0].trim() || 'Unspecified'
       locationCounts[location] = (locationCounts[location] || 0) + 1
-
       const createdAt = issue.createdAt ? new Date(issue.createdAt) : null
       if (createdAt && Number.isFinite(createdAt.getTime())) {
         const trendDay = trendByDay.get(dayKey(createdAt))
@@ -336,19 +366,18 @@ export default function App() {
       if (status !== 'RESOLVED') {
         activeIssues.push({
           issue,
-          ageHours: createdAt && Number.isFinite(createdAt.getTime())
-            ? Math.max(0, (now.getTime() - createdAt.getTime()) / 3600000)
-            : null,
+          ageHours: createdAt && Number.isFinite(createdAt.getTime()) ? Math.max(0, (now.getTime() - createdAt.getTime()) / 3600000) : null,
         })
       }
     })
 
     const byPriority = [...activeIssues].sort((a, b) =>
-      (PRIORITY_RANK[b.issue.priority] || 0) - (PRIORITY_RANK[a.issue.priority] || 0)
-      || (b.issue.score || 0) - (a.issue.score || 0))
+      (PRIORITY_RANK[b.issue.priority] || 0) - (PRIORITY_RANK[a.issue.priority] || 0) || (b.issue.score || 0) - (a.issue.score || 0))
     const resolved = statusCounts.RESOLVED
     return {
       total: issues.length,
+      open: statusCounts.OPEN,
+      inProgress: statusCounts.IN_PROGRESS,
       active: activeIssues.length,
       resolved,
       resolutionRate: issues.length ? Math.round((resolved / issues.length) * 100) : 0,
@@ -359,484 +388,401 @@ export default function App() {
       categories: Object.entries(categoryCounts).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
       priorities: Object.entries(priorityCounts).map(([label, count]) => ({ label, count })),
       maxCategory: Math.max(1, ...Object.values(categoryCounts)),
-      topLocations: Object.entries(locationCounts).map(([label, count]) => ({ label, count }))
-        .sort((a, b) => b.count - a.count).slice(0, 5),
+      topLocations: Object.entries(locationCounts).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count).slice(0, 5),
       urgentIssues: byPriority.filter(({ issue }) => ['CRITICAL', 'HIGH'].includes(issue.priority)).slice(0, 5),
-      agingIssues: [...activeIssues].filter(item => item.ageHours != null)
-        .sort((a, b) => b.ageHours - a.ageHours).slice(0, 5),
+      agingIssues: [...activeIssues].filter(item => item.ageHours != null).sort((a, b) => b.ageHours - a.ageHours).slice(0, 5),
     }
   }, [issues])
 
+  const isMine = useCallback(i => Boolean(username) && (i.reportedBy || '').toLowerCase() === username.toLowerCase(), [username])
+  const myReports = issues.filter(isMine)
+  const myTracked = issues.filter(i => isMine(i) || myVotes.has(i.id))
+  const supportedCount = issues.filter(i => myVotes.has(i.id) && !isMine(i)).length
+  const queue = issues.filter(i => i.status !== 'RESOLVED')
+
+  const baseList = view === 'mine' ? myTracked : view === 'queue' ? queue : issues
+  const statusTabs = view === 'queue' ? ['ALL', 'OPEN', 'IN_PROGRESS'] : ['ALL', 'OPEN', 'IN_PROGRESS', 'RESOLVED']
+  const statusCounts = Object.fromEntries(statusTabs.map(s => [s, s === 'ALL' ? baseList.length : baseList.filter(i => i.status === s).length]))
+  const query = search.trim().toLowerCase()
+  const shown = baseList.filter(i => {
+    const statusOk = filter === 'ALL' || i.status === filter
+    const searchOk = !query
+      || (i.location || '').toLowerCase().includes(query)
+      || (i.title || '').toLowerCase().includes(query)
+      || (i.reportedBy || '').toLowerCase().includes(query)
+      || trackingId(i.id).toLowerCase().includes(query)
+      || String(i.id).includes(query)
+    return statusOk && searchOk
+  })
+  const unreadCount = notifications.filter(item => !item.read).length
+
+  /* ---------- Sign-in ---------- */
   if (!role) {
     return (
-      <div className="wrap login-wrap">
-        <div className="card login-card">
-          <h1 className="brand"><img src="/sist-logo.png" alt="Sathyabama Institute logo" /> Campus Pulse</h1>
-          <small>Sathyabama Institute of Science and Technology</small>
-          <div className="auth-tabs" role="tablist" aria-label="Sign-in type">
-            <button type="button" className={loginType === 'USER' ? 'on' : ''} onClick={() => { setLoginType('USER'); setAuthMode('LOGIN'); setLoginError('') }}>
-              Student / Staff
-            </button>
-            <button type="button" className={loginType === 'ADMIN' ? 'on' : ''} onClick={() => { setLoginType('ADMIN'); setAuthMode('LOGIN'); setLoginError('') }}>
-              Admin
-            </button>
-          </div>
-          <form className="admin-login-form" onSubmit={submitAuth}>
-            <h2>{authMode === 'REGISTER' ? 'Create Account' : loginType === 'ADMIN' ? 'Admin Sign In' : 'Sign In'}</h2>
-            <p className="muted">
-              {authMode === 'REGISTER'
-                ? 'Register as a Student or Staff member.'
-                : loginType === 'ADMIN'
-                  ? 'Sign in with the administrator credentials configured on the backend.'
-                  : 'Sign in with your Student or Staff account.'}
-            </p>
-            <input
-              required
-              autoFocus
-              minLength={3}
-              placeholder="Username"
-              value={authForm.username}
-              onChange={e => setAuthForm({ ...authForm, username: e.target.value })}
-            />
-            <input
-              required
-              type="password"
-              minLength={8}
-              placeholder="Password"
-              value={authForm.password}
-              onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
-            />
-            {authMode === 'REGISTER' && (
-              <select
-                required
-                value={authForm.role}
-                onChange={e => setAuthForm({ ...authForm, role: e.target.value })}
-              >
-                <option value="STUDENT">🎓 Student</option>
-                <option value="STAFF">👨‍🏫 Staff</option>
-              </select>
-            )}
-            {loginError && <p className="error-text" role="alert">{loginError}</p>}
-            <button type="submit" disabled={loggingIn}>
-              {loggingIn ? 'Please wait...' : authMode === 'REGISTER' ? 'Create Account' : 'Sign In'}
-            </button>
-            {loginType === 'USER' && (authMode === 'LOGIN' || authMode === 'REGISTER') && <button
-              type="button"
-              className="ghost"
-              onClick={() => {
-                setAuthMode(authMode === 'REGISTER' ? 'LOGIN' : 'REGISTER')
-                setLoginError('')
-              }}
-            >
-              {authMode === 'REGISTER' ? 'Already have an account? Sign in' : 'New user? Create an account'}
-            </button>}
-          </form>
-        </div>
-      </div>
+      <>
+        <AuthScreen api={api} onAuthenticated={onAuthenticated} initialError={sessionError} key={sessionError} />
+        <Toasts toasts={toasts} dismiss={dismissToast} />
+      </>
     )
   }
 
+  const roleLabel = ROLE_LABELS[role] || role
+  const tabs = role === 'ADMIN'
+    ? [
+        { id: 'overview', label: 'Overview', icon: 'speedometer2' },
+        { id: 'reports', label: 'Reports', icon: 'list-ul', count: issues.length },
+        { id: 'staff', label: 'Staff requests', icon: 'person-plus', count: staffRequests.length, alert: staffRequests.length > 0 },
+      ]
+    : role === 'STAFF'
+      ? [
+          { id: 'queue', label: 'Work queue', icon: 'list-task', count: queue.length },
+          { id: 'feed', label: 'All reports', icon: 'grid-3x3-gap' },
+          { id: 'mine', label: 'My reports', icon: 'person-lines-fill', count: myTracked.length },
+        ]
+      : [
+          { id: 'feed', label: 'Campus feed', icon: 'grid-3x3-gap' },
+          { id: 'mine', label: 'My reports', icon: 'person-lines-fill', count: myTracked.length },
+        ]
+
+  const hero = admin
+    ? {
+        title: 'Campus issue management',
+        text: 'Review incoming reports, move them through to resolution and remove duplicates or inappropriate posts.',
+        actions: [
+          { label: 'Review reports', icon: 'list-ul', primary: true, onClick: () => goTo('reports') },
+          { label: staffRequests.length ? `Staff requests (${staffRequests.length})` : 'Staff requests', icon: 'person-plus', onClick: () => goTo('staff') },
+        ],
+        stats: [
+          { label: 'Active', value: analytics.active, icon: 'activity' },
+          { label: 'Critical', value: analytics.critical, icon: 'exclamation-octagon', tone: analytics.critical ? 'hot' : '' },
+          { label: 'Pending staff', value: staffRequests.length, icon: 'person-plus' },
+        ],
+      }
+    : role === 'STAFF'
+      ? {
+          title: 'Keep the campus running',
+          text: 'Report issues you notice and update the status of complaints as they are handled.',
+          actions: [
+            { label: 'Open work queue', icon: 'list-task', primary: true, onClick: () => goTo('queue') },
+            { label: 'Report an issue', icon: 'plus-lg', onClick: () => setReportOpen(true) },
+          ],
+          stats: [
+            { label: 'Open', value: analytics.open, icon: 'inbox' },
+            { label: 'In progress', value: analytics.inProgress, icon: 'tools' },
+            { label: 'Critical', value: analytics.critical, icon: 'exclamation-octagon', tone: analytics.critical ? 'hot' : '' },
+          ],
+        }
+      : {
+          title: 'Spotted a problem on campus?',
+          text: 'Report it in under a minute and track it until it is fixed. Support existing reports to raise their priority.',
+          actions: [
+            { label: 'Report an issue', icon: 'plus-lg', primary: true, onClick: () => setReportOpen(true) },
+            { label: 'Track my reports', icon: 'person-lines-fill', onClick: () => goTo('mine') },
+          ],
+          stats: [
+            { label: 'Your reports', value: myReports.length, icon: 'file-earmark-text' },
+            { label: 'Resolved for you', value: myReports.filter(i => i.status === 'RESOLVED').length, icon: 'check2-circle' },
+            { label: 'You supported', value: supportedCount, icon: 'hand-thumbs-up' },
+          ],
+        }
+
+  const feedTitle = { feed: role === 'STAFF' ? 'All reports' : 'Campus reports', mine: 'My reports', queue: 'Work queue', reports: 'Manage reports' }[view]
+  const feedHint = {
+    feed: 'Sorted by priority score',
+    mine: 'Reports you filed or supported',
+    queue: 'Unresolved issues, most urgent first',
+    reports: 'Sorted by priority score',
+  }[view]
+
+  /* ---------- App ---------- */
   return (
-    <div className="wrap">
-      <header>
-        <div>
-          <div className="row">
-            <h1 className="brand"><img src="/sist-logo.png" alt="Sathyabama Institute logo" /> {admin ? 'Admin Console' : 'Campus Pulse'}</h1>
-            <span className={`status-pill ${connected ? 'ok' : 'down'}`}>
-              {connected ? 'Backend connected' : 'Backend offline'}
+    <div className="app" ref={appRef}>
+      <div className="hero-band" aria-hidden="true"><span className="ring r1" /><span className="ring r2" /></div>
+
+      <header className={`topbar ${scrolled ? 'scrolled' : ''}`}>
+        <div className="topbar-inner">
+          <button type="button" className="brand" onClick={() => goTo(DEFAULT_VIEW[role])} aria-label="Campus Pulse home">
+            <img src="/sist-logo.png" alt="" />
+            <span>
+              <strong>Campus Pulse{admin && <span className="brand-tag">Admin</span>}</strong>
+              <small>Sathyabama Institute of Science and Technology</small>
             </span>
-          </div>
-          <small>{admin ? 'Campus issue management dashboard' : 'Sathyabama Institute of Science and Technology — Campus Issue Tracker'}</small>
-        </div>
-        <div className="row">
-          {admin && (
-            <div className="notification-menu">
-              <button
-                type="button"
-                className="notification-trigger"
-                aria-label={`Notifications, ${notifications.filter(item => !item.read).length} unread`}
-                aria-expanded={notificationsOpen}
-                onClick={() => setNotificationsOpen(open => !open)}
-              >
-                <span aria-hidden="true">🔔</span>
-                <span>Notifications</span>
-                {notifications.some(item => !item.read) && (
-                  <span className="notification-count">
-                    {notifications.filter(item => !item.read).length}
-                  </span>
-                )}
+          </button>
+
+          <nav className="tabs" aria-label="Sections">
+            {tabs.map(t => (
+              <button key={t.id} type="button" className={view === t.id ? 'on' : ''} aria-current={view === t.id ? 'page' : undefined} onClick={() => goTo(t.id)}>
+                <Icon name={t.icon} />{t.label}
+                {t.count != null && t.count > 0 && <span className={`tab-count ${t.alert ? 'alert' : ''}`}>{t.count}</span>}
               </button>
-              {notificationsOpen && (
-                <section className="notification-panel" aria-label="Admin notifications">
-                  <div className="notification-panel-header">
+            ))}
+          </nav>
+
+          <div className="topbar-actions">
+            {admin && (
+              <div className="menu" ref={notificationMenuRef}>
+                <button type="button" className="icon-btn bell" aria-label={`Notifications, ${unreadCount} unread`}
+                  aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen(open => !open)}>
+                  <Icon name="bell" />
+                  {unreadCount > 0 && <span className="notification-count">{unreadCount}</span>}
+                </button>
+                <section className={`popover notification-panel ${notificationsOpen ? 'open' : ''}`} aria-label="Admin notifications" aria-hidden={!notificationsOpen}>
+                  <div className="popover-head">
                     <h2>Notifications</h2>
-                    <button
-                      type="button"
-                      className="ghost"
-                      disabled={!notifications.some(item => !item.read)}
-                      onClick={markAllNotificationsRead}
-                    >
-                      Mark all read
-                    </button>
+                    <button type="button" className="link" disabled={!unreadCount} onClick={markAllNotificationsRead}>Mark all read</button>
                   </div>
                   {notifications.length === 0 ? (
-                    <p className="notifications-empty">No notifications yet.</p>
+                    <EmptyState icon="bell-slash" title="You're all caught up" />
                   ) : (
                     <ul className="notification-list">
-                      {notifications.map(item => (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            className={`notification-item ${item.read ? 'read' : 'unread'}`}
-                            onClick={() => openNotification(item)}
-                          >
-                            <span className="notification-type">
-                              {item.type === 'STATUS_CHANGED' ? 'Status update'
-                                : item.type === 'HIGH_PRIORITY_ISSUE' ? 'Priority alert'
-                                  : 'New complaint'}
-                            </span>
-                            <span>{item.message}</span>
-                            <small>{new Date(item.createdAt).toLocaleString()}</small>
-                          </button>
-                        </li>
-                      ))}
+                      {notifications.map(item => {
+                        const [label, icon] = NOTIFICATION_META[item.type] || ['Update', 'info-circle']
+                        return (
+                          <li key={item.id}>
+                            <button type="button" className={`notification-item ${item.read ? 'read' : 'unread'}`} onClick={() => openNotification(item)}>
+                              <span className={`n-icon t-${item.type}`}><Icon name={icon} /></span>
+                              <span className="n-body">
+                                <span className={`notification-type t-${item.type}`}>{label}</span>
+                                <span>{item.message}</span>
+                                <small>{timeAgo(item.createdAt)}</small>
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })}
                     </ul>
                   )}
                 </section>
-              )}
+              </div>
+            )}
+
+            <div className="menu" ref={userMenuRef}>
+              <button type="button" className="user-chip" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(open => !open)}>
+                <span className="avatar" aria-hidden="true">{(username || roleLabel).slice(0, 1).toUpperCase()}</span>
+                <span className="user-meta"><b>{username || roleLabel}</b><small>{roleLabel}</small></span>
+                <Icon name="chevron-down" className="chev" />
+              </button>
+              <div className={`popover user-menu ${userMenuOpen ? 'open' : ''}`} aria-hidden={!userMenuOpen}>
+                <div className="user-menu-head">
+                  <span className="avatar lg" aria-hidden="true">{(username || roleLabel).slice(0, 1).toUpperCase()}</span>
+                  <div><b>{username || roleLabel}</b><small><Icon name={ROLE_ICONS[role]} />{roleLabel}</small></div>
+                </div>
+                {role === 'STUDENT' && profile?.profileComplete && (
+                  <dl className="user-details">
+                    <div><dt><Icon name="mortarboard" />Department</dt><dd>{profile.department}</dd></div>
+                    <div><dt><Icon name="people" />Section</dt><dd>{profile.section}</dd></div>
+                    <div><dt><Icon name="person-vcard" />Roll no.</dt><dd>{profile.rollNumber}</dd></div>
+                    <div><dt><Icon name="building" />Block</dt><dd>{profile.block}</dd></div>
+                    <div><dt><Icon name="layers" />Floor</dt><dd>{profile.floor}</dd></div>
+                    <div><dt><Icon name="phone" />Mobile</dt><dd>{profile.mobile}</dd></div>
+                  </dl>
+                )}
+                {role === 'STUDENT' && (
+                  <button type="button" className="menu-item" onClick={() => { setUserMenuOpen(false); setDetailsOpen(true) }}>
+                    <Icon name="pencil-square" />Edit my details
+                  </button>
+                )}
+                <button type="button" className="menu-item danger" onClick={logout}><Icon name="logout" />Log out</button>
+              </div>
             </div>
-          )}
-          <span className="role-badge">
-            {ROLES.find(r => r.id === role)?.label || role}
-            {username ? ` · ${username}` : ''}
-          </span>
-          <button type="button" className="ghost" onClick={logout}>Logout</button>
+          </div>
         </div>
       </header>
 
-      {error && (
-        <div className="error" role="alert">
-          <span>{error}</span>
-          <button type="button" onClick={load}>Retry</button>
-        </div>
-      )}
-
-      {admin && (
-        <section className="admin-welcome">
-          <div>
-            <h2>Issue Management</h2>
-            <p>Review reports, update their status, and remove inappropriate or duplicate issues.</p>
+      <section className="hero" ref={heroRef}>
+        <div className="hero-text">
+          <p className="eyebrow">{greeting()}, {username || roleLabel}</p>
+          <h1>{hero.title}</h1>
+          <p>{hero.text}</p>
+          <div className="hero-actions">
+            {hero.actions.map(a => (
+              <button key={a.label} type="button" className={`btn ${a.primary ? 'btn-accent' : 'btn-glass'} btn-lg`} onClick={a.onClick}>
+                <Icon name={a.icon} />{a.label}
+              </button>
+            ))}
           </div>
-          <span className={`status-pill ${connected ? 'ok' : 'down'}`}>
-            {connected ? 'System online' : 'System offline'}
-          </span>
-        </section>
-      )}
-
-      {stats && !admin && (
-        <section className="stats">
-          {[['Total', stats.total], ['Open', stats.open], ['In progress', stats.inProgress], ['Resolved', stats.resolved], ['Critical', stats.critical]]
-            .map(([k, v]) => <div key={k} className="stat"><b>{v}</b><span>{k}</span></div>)}
-        </section>
-      )}
-
-      {admin && (
-        <section className="analytics-dashboard" aria-labelledby="analytics-title">
-          <div className="analytics-heading">
-            <div>
-              <h2 id="analytics-title">Analytics overview</h2>
-              <p>Live insights from all campus reports</p>
+        </div>
+        <div className="hero-stats">
+          {hero.stats.map((s, idx) => (
+            <div key={s.label} className={`glass-stat ${s.tone || ''}`} style={{ '--d': `${150 + idx * 80}ms` }}>
+              <span className="glass-icon"><Icon name={s.icon} /></span>
+              <strong><CountUp value={s.value} /></strong>
+              <small>{s.label}</small>
             </div>
-            <span>{issues.length} total reports</span>
-          </div>
-          <div className="analytics-kpis">
-            <div className="analytics-kpi"><span>Total reports</span><strong>{analytics.total}</strong></div>
-            <div className="analytics-kpi"><span>Active reports</span><strong>{analytics.active}</strong></div>
-            <div className="analytics-kpi"><span>Resolved</span><strong>{analytics.resolved}</strong></div>
-            <div className="analytics-kpi"><span>Resolution rate</span><strong>{analytics.resolutionRate}%</strong></div>
-            <div className="analytics-kpi urgent"><span>Critical active</span><strong>{analytics.critical}</strong></div>
-          </div>
-
-          <div className="analytics-grid">
-            <section className="analytics-panel">
-              <h3>Report volume · last 7 days</h3>
-              <div className="trend-chart">
-                {analytics.trend.map(day => (
-                  <div className="trend-day" key={day.key}>
-                    <strong>{day.count}</strong>
-                    <div className="trend-track">
-                      <span style={{ height: `${day.count ? Math.max(8, (day.count / analytics.maxTrend) * 100) : 0}%` }} />
-                    </div>
-                    <small>{day.label}</small>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="analytics-panel">
-              <h3>Status breakdown</h3>
-              <div className="analytics-bars">
-                {analytics.statuses.map(item => (
-                  <div className="analytics-bar-row" key={item.label}>
-                    <span>{item.label}</span>
-                    <div className="analytics-bar-track">
-                      <i style={{ width: `${analytics.total ? (item.count / analytics.total) * 100 : 0}%` }} />
-                    </div>
-                    <b>{item.count}</b>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="analytics-panel">
-              <h3>Reports by category</h3>
-              {analytics.categories.length ? (
-                <div className="analytics-bars">
-                  {analytics.categories.map(item => (
-                    <div className="analytics-bar-row" key={item.label}>
-                      <span>{item.label}</span>
-                      <div className="analytics-bar-track">
-                        <i style={{ width: `${(item.count / analytics.maxCategory) * 100}%` }} />
-                      </div>
-                      <b>{item.count}</b>
-                    </div>
-                  ))}
-                </div>
-              ) : <p className="analytics-empty">No reports yet.</p>}
-            </section>
-
-            <section className="analytics-panel">
-              <h3>Priority distribution</h3>
-              <div className="priority-summary">
-                {analytics.priorities.map(item => (
-                  <div className="priority-summary-item" key={item.label}>
-                    <span className="priority-dot" style={{ background: COLORS[item.label] }} />
-                    <span>{item.label}</span>
-                    <strong>{item.count}</strong>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="analytics-panel">
-              <h3>Top reported locations</h3>
-              {analytics.topLocations.length ? (
-                <ol className="analytics-rank-list">
-                  {analytics.topLocations.map(item => (
-                    <li key={item.label}><span>{item.label}</span><strong>{item.count}</strong></li>
-                  ))}
-                </ol>
-              ) : <p className="analytics-empty">No location data yet.</p>}
-            </section>
-
-            <section className="analytics-panel">
-              <h3>High-priority active reports</h3>
-              {analytics.urgentIssues.length ? (
-                <ul className="analytics-issue-list">
-                  {analytics.urgentIssues.map(({ issue }) => (
-                    <li key={issue.id}>
-                      <div><strong>{issue.title}</strong><small>{trackingId(issue.id)} · {issue.location}</small></div>
-                      <span className="analytics-priority" style={{ color: COLORS[issue.priority] }}>{issue.priority}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="analytics-empty">No high-priority active reports.</p>}
-            </section>
-
-            <section className="analytics-panel aging-panel">
-              <h3>Oldest unresolved reports</h3>
-              {analytics.agingIssues.length ? (
-                <ul className="analytics-issue-list">
-                  {analytics.agingIssues.map(({ issue, ageHours }) => (
-                    <li key={issue.id}>
-                      <div><strong>{issue.title}</strong><small>{trackingId(issue.id)} · {(issue.status || 'OPEN').replace('_', ' ')}</small></div>
-                      <span>{ageHours < 1 ? '<1h' : ageHours < 24 ? `${Math.floor(ageHours)}h` : `${Math.floor(ageHours / 24)}d`}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="analytics-empty">No unresolved reports.</p>}
-            </section>
-          </div>
-        </section>
-      )}
-
-      {!admin && <form className="card" onSubmit={submit}>
-        <div className="row">
-          <h2>Report a campus issue</h2>
-          {form.problemType && (
-            <button
-              type="button"
-              className="ghost"
-              onClick={() => setForm({ ...form, problemType: '', title: '' })}
-            >
-              Change problem type
-            </button>
-          )}
-        </div>
-
-        <label className="step-label">1. Select Problem Type</label>
-        <div className="type-grid">
-          {PROBLEM_TYPES.map(pt => (
-            <button
-              type="button"
-              key={pt.id}
-              className={`type-btn ${form.problemType === pt.id ? 'active' : ''}`}
-              onClick={() => setForm({ ...form, problemType: pt.id })}
-            >
-              {pt.label}
-            </button>
           ))}
         </div>
+        <img className="hero-crest" src="/sist-logo.png" alt="" aria-hidden="true" />
+      </section>
 
-        {selectedProblem ? (
+      <main className="page">
+        <section className="kpis" aria-label="Report summary">
+          <Kpi label="Total reports" value={analytics.total} icon="collection" />
+          <Kpi label="Open" value={analytics.open} icon="inbox" />
+          <Kpi label="In progress" value={analytics.inProgress} icon="tools" />
+          <Kpi label="Resolved" value={analytics.resolved} icon="check2-circle" sub={`${analytics.resolutionRate}% resolution rate`} />
+          <Kpi label="Critical active" value={analytics.critical} icon="exclamation-octagon" tone={analytics.critical ? 'critical' : undefined} />
+        </section>
+
+        {admin && view === 'overview' && (
           <>
-            <label className="step-label">2. Quick Issue Options (optional — or type your own below)</label>
-            <div className="preset-row">
-              {selectedProblem.presets.map(preset => (
-                <button
-                  type="button"
-                  key={preset}
-                  className={`chip ${form.title === preset ? 'active' : ''}`}
-                  onClick={() => setForm({ ...form, title: preset })}
-                >
-                  {preset}
-                </button>
-              ))}
+            {staffRequests.length > 0 && (
+              <button type="button" className="callout" onClick={() => goTo('staff')}>
+                <span className="callout-icon"><Icon name="person-plus" /></span>
+                <span><b>{staffRequests.length} staff account request{staffRequests.length === 1 ? '' : 's'} waiting</b><small>Staff can sign in once you approve them.</small></span>
+                <span className="callout-go">Review<Icon name="arrow-right" /></span>
+              </button>
+            )}
+            <AdminAnalytics analytics={analytics} onOpenIssue={id => goTo('reports', { search: trackingId(id), highlight: id })} />
+          </>
+        )}
+
+        {admin && view === 'staff' && (
+          <section className="card staff-requests view-enter" id="staff-requests" aria-labelledby="staff-requests-title">
+            <div className="section-head">
+              <div>
+                <h2 id="staff-requests-title">Staff account requests{staffRequests.length > 0 && <span className="count-pill">{staffRequests.length}</span>}</h2>
+                <p className="muted">Students can register freely. Staff need your approval before they can sign in.</p>
+              </div>
             </div>
-
-            <input
-              required
-              placeholder="Issue Title"
-              value={form.title}
-              onChange={e => setForm({ ...form, title: e.target.value })}
-            />
-
-            <div className="loc-grid">
-              <select required value={form.place} onChange={e => setForm({ ...form, place: e.target.value })}>
-                <option value="">Select Sathyabama Block / Hostel / Wi-Fi Zone...</option>
-                {SATHYABAMA_PLACE_GROUPS.map(g => (
-                  <optgroup key={g.zone} label={g.zone}>
-                    {g.places.map(p => <option key={p} value={p}>{p}</option>)}
-                  </optgroup>
+            {staffRequests.length === 0 ? (
+              <EmptyState icon="person-check" title="No pending requests">New staff sign-ups will appear here.</EmptyState>
+            ) : (
+              <ul className="request-list">
+                {staffRequests.map((request, idx) => (
+                  <li key={request.id} style={{ '--d': `${idx * 50}ms` }}>
+                    <span className="avatar" aria-hidden="true">{request.username.slice(0, 1).toUpperCase()}</span>
+                    <div className="request-who">
+                      <b>{request.username}</b>
+                      <small>Requested staff access{request.requestedAt ? ` · ${timeAgo(request.requestedAt)}` : ''}</small>
+                    </div>
+                    <div className="request-actions">
+                      <button type="button" className="btn btn-sm btn-approve" onClick={() => decideStaffRequest(request, 'approve')}><Icon name="check" />Approve</button>
+                      <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => decideStaffRequest(request, 'reject')}><Icon name="x" />Reject</button>
+                    </div>
+                  </li>
                 ))}
-                <option value="OTHER">Other / Custom Campus Place...</option>
-              </select>
-              <input
-                className={needsClassNumber && !form.room.trim() ? 'need-class' : ''}
-                required={needsClassNumber}
-                list="sathyabama-rooms"
-                placeholder={needsClassNumber ? 'Enter Class Number * (e.g. 204, Lab 2)' : 'Room / Floor / Wing (optional)'}
-                value={form.room}
-                onChange={e => setForm({ ...form, room: e.target.value })}
-              />
-              <datalist id="sathyabama-rooms">
-                {COMMON_ROOM_SUGGESTIONS.map(r => <option key={r} value={r} />)}
-              </datalist>
-            </div>
-            {needsClassNumber && (
-              <small className="hint">Class number is required for {form.place} (e.g. 204, Room 302, Lab 1).</small>
+              </ul>
             )}
-            {form.place === 'OTHER' && (
-              <input
-                required
-                placeholder="Enter specific Sathyabama block, lab, or area name"
-                value={form.customPlace}
-                onChange={e => setForm({ ...form, customPlace: e.target.value })}
-              />
-            )}
-            <textarea required rows="3" placeholder="Describe the problem" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-            <div className="photo-field">
-              <label htmlFor="issue-photo">Photo (optional)</label>
-              <input
-                id="issue-photo"
-                type="file"
-                accept="image/*"
-                onChange={e => {
-                  const file = e.target.files?.[0]
-                  if (!file) return
-                  if (!file.type.startsWith('image/')) {
-                    setError('Please select an image file.')
-                    e.target.value = ''
-                    return
-                  }
-                  if (file.size > 2 * 1024 * 1024) {
-                    setError('Photo must be smaller than 2 MB.')
-                    e.target.value = ''
-                    return
-                  }
-                  const reader = new FileReader()
-                  reader.onload = () => setForm(prev => ({
-                    ...prev,
-                    photoDataUrl: typeof reader.result === 'string' ? reader.result : '',
-                    photoName: file.name,
-                  }))
-                  reader.readAsDataURL(file)
-                }}
-              />
-              {form.photoDataUrl && (
-                <div className="photo-preview">
-                  <img src={form.photoDataUrl} alt={form.photoName || 'Issue photo preview'} />
-                  <button type="button" className="ghost" onClick={() => setForm({ ...form, photoDataUrl: '', photoName: '' })}>
-                    Remove photo
-                  </button>
-                </div>
+          </section>
+        )}
+
+        {['feed', 'mine', 'queue', 'reports'].includes(view) && (
+          <section className="feed view-enter" key={view} aria-labelledby="feed-title">
+            <div className="section-head">
+              <div>
+                <h2 id="feed-title">{feedTitle}</h2>
+                <p className="muted">{feedHint}</p>
+              </div>
+              {!admin && (
+                <button type="button" className="btn btn-primary" onClick={() => setReportOpen(true)}><Icon name="plus-lg" />Report an issue</button>
               )}
             </div>
-            <button disabled={submitting}>{submitting ? 'Submitting...' : 'Submit Issue'}</button>
-          </>
-        ) : (
-          <p className="muted">Choose a problem type above to enter your issue details.</p>
+
+            <div className="toolbar">
+              <div className="filters" role="tablist" aria-label="Filter by status">
+                {statusTabs.map(s => (
+                  <button key={s} role="tab" aria-selected={filter === s} className={filter === s ? 'on' : ''} onClick={() => setFilter(s)}>
+                    {s === 'ALL' ? 'All' : STATUS_LABELS[s]}<span>{statusCounts[s]}</span>
+                  </button>
+                ))}
+              </div>
+              <label className="search">
+                <Icon name="search" />
+                <input type="search" placeholder="Search ID, place or reporter" value={search}
+                  onChange={e => setSearch(e.target.value)} aria-label="Search reports" />
+                {search && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setSearch('')}><Icon name="x" /></button>}
+              </label>
+            </div>
+
+            <div className="issue-list">
+              {loading && <><Skeleton /><Skeleton lines={2} /><Skeleton /></>}
+              {!loading && !shown.length && (
+                <EmptyState icon={view === 'mine' ? 'person-lines-fill' : view === 'queue' ? 'check2-all' : 'inbox'}
+                  title={baseList.length ? 'No reports match this filter'
+                    : view === 'mine' ? 'You have not reported or supported anything yet'
+                      : view === 'queue' ? 'Queue is clear' : 'No reports yet'}>
+                  {baseList.length ? 'Try another status or clear the search.'
+                    : view === 'queue' ? 'Every report is resolved. Nice work!'
+                      : admin ? 'New reports will appear here.' : 'Use “Report an issue” to tell us about a campus problem.'}
+                </EmptyState>
+              )}
+              {!loading && shown.map((i, idx) => (
+                <IssueCard key={i.id} issue={i} index={idx} apiBase={API_BASE}
+                  ref={el => { if (el) cardRefs.current.set(i.id, el); else cardRefs.current.delete(i.id) }}
+                  admin={admin} canManage={canManage} voted={myVotes.has(i.id)} mine={isMine(i)} highlight={highlightId === i.id}
+                  onUpvote={upvote} onStatus={setStatus} onDelete={remove} onPhoto={setPhotoIssue} />
+              ))}
+            </div>
+          </section>
         )}
-        {msg && <p className="msg">{msg}</p>}
-      </form>}
+      </main>
 
-      <div className="filter-bar">
-        {admin && <strong>Manage reports</strong>}
-        <div className="tabs">
-          {['ALL', 'OPEN', 'IN_PROGRESS', 'RESOLVED'].map(s =>
-            <button key={s} className={filter === s ? 'on' : ''} onClick={() => setFilter(s)}>{s.replace('_', ' ')}</button>)}
-        </div>
-        <input
-          className="search"
-          type="search"
-          placeholder="Search tracking ID, block, room, Wi-Fi, or role..."
-          value={locationFilter}
-          onChange={e => setLocationFilter(e.target.value)}
+      <footer className="footer">
+        <img src="/sist-logo.png" alt="" aria-hidden="true" />
+        <span>Campus Pulse · Sathyabama Institute of Science and Technology, Chennai</span>
+      </footer>
+
+      {/* Mobile bottom navigation */}
+      <nav className="bottom-nav" aria-label="Sections">
+        {tabs.map(t => (
+          <button key={t.id} type="button" className={view === t.id ? 'on' : ''} onClick={() => goTo(t.id)}>
+            <span className="bn-icon"><Icon name={t.icon} />{t.alert && <i className="dot" />}</span>
+            <small>{t.label}</small>
+          </button>
+        ))}
+      </nav>
+
+      {!admin && (
+        <button type="button" className="fab" onClick={() => setReportOpen(true)} aria-label="Report an issue">
+          <Icon name="plus-lg" /><span>Report</span>
+        </button>
+      )}
+
+      {!admin && (
+        <Drawer open={reportOpen} onClose={() => setReportOpen(false)} title="Report an issue" subtitle="Four quick steps. Your draft is kept if you close this.">
+          <ReportForm api={api} authToken={authToken} onSubmitted={onReported} onError={showError} />
+        </Drawer>
+      )}
+
+      {role === 'STUDENT' && (!profileComplete || detailsOpen) && (
+        <StudentDetailsDialog
+          key={`${profileComplete}-${profile ? 'loaded' : 'empty'}`}
+          open
+          required={!profileComplete}
+          initial={profile}
+          username={username}
+          onSave={saveDetails}
+          onClose={() => setDetailsOpen(false)}
+          onLogout={logout}
         />
-      </div>
+      )}
 
-      {loading && <p className="empty">Loading issues...</p>}
+      <Modal open={Boolean(photoIssue)} onClose={() => setPhotoIssue(null)} className="lightbox" label="Issue photo">
+        {photoIssue && (
+          <>
+            <img src={`${API_BASE}/issues/${photoIssue.id}/photo`} alt={photoIssue.photoName || 'Issue photo'} />
+            <div className="lightbox-bar">
+              <span><b>{photoIssue.title}</b><small>{trackingId(photoIssue.id)} · {photoIssue.location}</small></span>
+              <a className="btn btn-sm btn-ghost" href={`${API_BASE}/issues/${photoIssue.id}/photo`} target="_blank" rel="noreferrer"><Icon name="box-arrow-up-right" />Open full size</a>
+              <button type="button" className="icon-btn" onClick={() => setPhotoIssue(null)} aria-label="Close"><Icon name="x" /></button>
+            </div>
+          </>
+        )}
+      </Modal>
 
-      {!loading && shown.map(i => (
-        <article key={i.id} className="card issue" style={{ borderLeft: `6px solid ${COLORS[i.priority] || '#6b7280'}` }}>
-          <div className="row">
-            <h3>{i.title}</h3>
-            <span className="badge" style={{ background: COLORS[i.priority] || '#6b7280' }}>{i.priority} · {Math.round(i.score ?? 0)}</span>
-          </div>
-          <span className="tracking-id">Tracking ID: {trackingId(i.id)}</span>
-          <p>{i.description}</p>
-          {i.photoDataUrl && (
-            <img className="issue-photo" src={i.photoDataUrl} alt={i.photoName || 'Photo attached to this issue'} />
-          )}
-          <small>
-            📍 {i.location} · 🏷 {i.category} · {(i.status || 'OPEN').replace('_', ' ')}
-            {i.reportedBy ? ` · 👤 ${i.reportedBy}` : ''}
-            {i.createdAt ? ` · ${new Date(i.createdAt).toLocaleString()}` : ''}
-          </small>
-          <div className="row actions">
-            {!admin && <button onClick={() => upvote(i.id)}>👍 {i.upvotes}</button>}
-            {canManage && (
-              <select value={i.status} onChange={e => setStatus(i.id, e.target.value)}>
-                <option>OPEN</option><option>IN_PROGRESS</option><option>RESOLVED</option>
-              </select>
-            )}
-            {admin && <>
-              <button className="danger" onClick={() => remove(i.id)}>Delete</button>
-            </>}
-          </div>
-        </article>
-      ))}
-      {!loading && !shown.length && <p className="empty">No issues here.</p>}
+      {confirmDialog}
+      <Toasts toasts={toasts} dismiss={dismissToast} />
+    </div>
+  )
+}
+
+function Kpi({ label, value, sub, tone, icon }) {
+  return (
+    <div className={`card kpi ${tone ? `kpi-${tone}` : ''}`}>
+      <span className="kpi-icon"><Icon name={icon} /></span>
+      <span className="kpi-label">{label}</span>
+      <strong><CountUp value={value} /></strong>
+      {sub && <small>{sub}</small>}
     </div>
   )
 }

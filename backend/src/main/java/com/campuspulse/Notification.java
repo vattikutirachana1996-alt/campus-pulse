@@ -12,7 +12,7 @@ public class Notification {
   private String type;
   @Column(nullable = false, length = 1000)
   private String message;
-  @Column(nullable = false)
+  /** Null for notifications that are not about an issue (e.g. staff account requests). */
   private Long issueId;
   @Column(nullable = false)
   private LocalDateTime createdAt = LocalDateTime.now();

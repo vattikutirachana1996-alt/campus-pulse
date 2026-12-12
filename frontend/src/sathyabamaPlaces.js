@@ -172,42 +172,50 @@ export function isClassPlace(place) {
 export const PROBLEM_TYPES = [
   {
     id: 'ELECTRICAL',
-    label: '⚡ Electrical',
+    label: 'Electrical',
+    icon: 'lightning-charge-fill',
     presets: ['Fan not working', 'Light / tube not working', 'AC not cooling', 'Power socket / switch damaged'],
   },
   {
     id: 'WATER',
-    label: '💧 Water & Plumbing',
+    label: 'Water & Plumbing',
+    icon: 'droplet-fill',
     presets: ['Tap leaking', 'No water supply', 'Washroom clogged', 'Drinking water purifier issue'],
   },
   {
     id: 'INTERNET',
-    label: '📶 Wi-Fi / Internet',
+    label: 'Wi-Fi / Internet',
+    icon: 'wifi',
     presets: ['SIST-CAMPUS Wi-Fi not connecting', 'Very slow Wi-Fi speed', 'ERP Wi-Fi login issue', 'LAN / router down'],
   },
   {
     id: 'ACADEMIC',
-    label: '🖥️ Classroom & Lab',
+    label: 'Classroom & Lab',
+    icon: 'easel2-fill',
     presets: ['Projector not working', 'Broken bench / chair', 'Lab computer / equipment issue', 'Mic / speaker not working'],
   },
   {
     id: 'HOSTEL',
-    label: '🏠 Hostel & Mess',
+    label: 'Hostel & Mess',
+    icon: 'house-door-fill',
     presets: ['Hostel room fan / light / bed issue', 'Mess food quality issue', 'Hostel water / bathroom issue', 'Laundry / room maintenance'],
   },
   {
     id: 'CLEANLINESS',
-    label: '🧹 Cleanliness',
+    label: 'Cleanliness',
+    icon: 'trash3-fill',
     presets: ['Garbage bin overflowing', 'Washroom needs cleaning', 'Classroom / corridor dirty', 'Pest / mosquito issue'],
   },
   {
     id: 'SAFETY',
-    label: '🚨 Safety / Urgent',
+    label: 'Safety / Urgent',
+    icon: 'exclamation-octagon-fill',
     presets: ['Electrical spark / smoke', 'Unsafe wiring / hazard', 'Corridor / street light out at night', 'Medical / emergency assistance'],
   },
   {
     id: 'GENERAL',
-    label: '📝 General / Other',
+    label: 'General / Other',
+    icon: 'three-dots',
     presets: ['Parking / gate issue', 'Notice board / seating issue', 'Other campus facility issue'],
   },
 ]

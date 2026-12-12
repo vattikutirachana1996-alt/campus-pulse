@@ -1,4 +1,5 @@
 package com.campuspulse;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -19,6 +20,8 @@ public class Issue {
   private int upvotes = 0;
   private String status = "OPEN";
   private LocalDateTime createdAt = LocalDateTime.now();
+  /** Set only in the response to a report that was merged into this existing issue. */
+  @Transient private boolean merged;
 
   @PrePersist
   void onCreate() {
@@ -42,10 +45,14 @@ public class Issue {
   public String getLocation() { return location; } public void setLocation(String v) { location = v; }
   public String getCategory() { return category; } public void setCategory(String v) { category = v; }
   public String getReportedBy() { return reportedBy; } public void setReportedBy(String v) { reportedBy = v; }
-  public String getPhotoDataUrl() { return photoDataUrl; } public void setPhotoDataUrl(String v) { photoDataUrl = v; }
+  /** Kept out of JSON so the issue list stays small; served by GET /api/issues/{id}/photo. */
+  @JsonIgnore public String getPhotoDataUrl() { return photoDataUrl; } public void setPhotoDataUrl(String v) { photoDataUrl = v; }
   public String getPhotoName() { return photoName; } public void setPhotoName(String v) { photoName = v; }
   public int getUrgency() { return urgency; } public void setUrgency(int v) { urgency = v; }
   public int getUpvotes() { return upvotes; } public void setUpvotes(int v) { upvotes = v; }
   public String getStatus() { return status; } public void setStatus(String v) { status = v; }
   public LocalDateTime getCreatedAt() { return createdAt; }
+  public boolean isHasPhoto() { return photoDataUrl != null && !photoDataUrl.isBlank(); }
+  public boolean isMerged() { return merged; }
+  public void setMerged(boolean v) { merged = v; }
 }
