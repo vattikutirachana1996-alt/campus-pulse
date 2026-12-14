@@ -10,7 +10,7 @@ $env:CAMPUSPULSE_ADMIN_USER = "admin"
 $env:CAMPUSPULSE_ADMIN_PASS = "replace-with-a-strong-unique-password"
 cd backend
 mvn spring-boot:run
-```
+````
 
 To access the admin dashboard, open the app, select **Admin** on the sign-in screen, and use the username and password configured in those environment variables. Admins get a separate issue-management dashboard with status controls and issue deletion; student and staff accounts use the Student / Staff sign-in option.
 
