@@ -20,7 +20,7 @@ public class SchemaUpgrade implements ApplicationRunner {
   @Override
   public void run(ApplicationArguments args) throws Exception {
     try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
-      s.execute("ALTER TABLE admin_notifications ALTER COLUMN issue_id SET NULL");
+      s.execute("ALTER TABLE admin_notifications ALTER COLUMN issue_id DROP NOT NULL");
     }
   }
 }

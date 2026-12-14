@@ -5,3 +5,4 @@
 **/node_modules/
 **/dist/
 backend/data/
+db/.data.sql.*

@@ -1,0 +1,26 @@
+# PostgreSQL for Campus Pulse.
+#   Start:  docker compose up -d      (from the project root)
+#   Stop:   docker compose stop
+# On first start (empty volume) it loads db/data.sql, the shared data committed to git.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: campuspulse-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-campuspulse}
+      POSTGRES_USER: ${DB_USER:-campuspulse}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-campuspulse}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - campuspulse-pgdata:/var/lib/postgresql/data
+      - ./db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  campuspulse-pgdata:

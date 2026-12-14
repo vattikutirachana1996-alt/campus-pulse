@@ -12,8 +12,7 @@ public class Issue {
   private String location;
   private String category;
   private String reportedBy;
-  @Lob
-  @Column(length = 3000000)
+  @Column(columnDefinition = "text")
   private String photoDataUrl;
   private String photoName;
   private int urgency;

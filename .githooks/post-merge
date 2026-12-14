@@ -1,0 +1,9 @@
+#!/bin/sh
+# After git pull: if db/data.sql changed, load it into the local database.
+root="$(git rev-parse --show-toplevel)"
+if git diff --name-only ORIG_HEAD HEAD -- db/data.sql 2>/dev/null | grep -q .; then
+  echo "post-merge: db/data.sql changed, loading it into the local database..."
+  sh "$root/scripts/db-import.sh" \
+    || echo "post-merge: not loaded. Start the database (docker compose up -d), then run: sh scripts/db-import.sh" >&2
+fi
+exit 0

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Before every commit: save the latest database data into db/data.sql and add it
+# to the same commit. If the database is not running, the commit still goes ahead.
+root="$(git rev-parse --show-toplevel)"
+if sh "$root/scripts/db-export.sh"; then
+  git add "$root/db/data.sql"
+else
+  echo "pre-commit: database not saved; this commit keeps the previous db/data.sql." >&2
+fi
+exit 0
