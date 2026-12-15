@@ -27,12 +27,7 @@ public class AuthService {
 
   public record Session(String username, String role) {}
 
-  /** Thrown when the password is right but the account may not sign in yet (or at all). */
-  public static class AccountNotActiveException extends RuntimeException {
-    public AccountNotActiveException(String message) { super(message); }
-  }
-
-  /** Students are active immediately; staff accounts start PENDING until an admin approves them. */
+  /** Students and staff are active immediately upon registration. */
   public AppUser register(String username, String password, String role, StudentProfile profile) {
     username = username == null ? "" : username.trim();
     role = role == null ? "" : role.trim().toUpperCase();
@@ -85,12 +80,6 @@ public class AuthService {
     }
     var account = users.findByUsernameIgnoreCase(username).orElse(null);
     if (account == null || password == null || !passwordEncoder.matches(password, account.getPasswordHash())) return null;
-    if ("PENDING".equals(account.getStatus())) {
-      throw new AccountNotActiveException("Your staff account is waiting for admin approval. Please try again later.");
-    }
-    if ("REJECTED".equals(account.getStatus())) {
-      throw new AccountNotActiveException("Your staff account request was not approved. Please contact the administrator.");
-    }
     return new Session(account.getUsername(), account.getRole());
   }
 

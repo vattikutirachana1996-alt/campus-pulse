@@ -39,12 +39,6 @@ public class IssueController {
   public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest r) {
     try {
       AppUser user = auth.register(r.username(), r.password(), r.role(), r.profile());
-      if (!user.isActive()) {
-        notifications.staffRequested(user);
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of(
-            "pending", true, "username", user.getUsername(), "role", user.getRole(),
-            "message", "Request sent. You can sign in once an administrator approves your staff account."));
-      }
       AuthService.Session session = new AuthService.Session(user.getUsername(), user.getRole());
       String token = auth.createToken(session);
       return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
@@ -56,12 +50,7 @@ public class IssueController {
 
   @PostMapping("/auth/login")
   public ResponseEntity<?> authLogin(@Valid @RequestBody AdminLoginRequest r) {
-    AuthService.Session session;
-    try {
-      session = auth.login(r.username(), r.password());
-    } catch (AuthService.AccountNotActiveException ex) {
-      return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", ex.getMessage()));
-    }
+    AuthService.Session session = auth.login(r.username(), r.password());
     if (session == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
         .body(Map.of("error", "Invalid username or password"));
     String token = auth.createToken(session);
@@ -140,12 +129,7 @@ public class IssueController {
 
   @PostMapping("/admin/login")
   public ResponseEntity<Map<String, String>> adminLogin(@Valid @RequestBody AdminLoginRequest r) {
-    AuthService.Session session;
-    try {
-      session = auth.login(r.username(), r.password());
-    } catch (AuthService.AccountNotActiveException ex) {
-      session = null;
-    }
+    AuthService.Session session = auth.login(r.username(), r.password());
     if (session == null || !"ADMIN".equals(session.role())) {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
           .body(Map.of("error", "Invalid admin username or password"));
@@ -197,7 +181,7 @@ public class IssueController {
       boolean firstTimeForUser = !votes.existsByIssueIdAndUsernameIgnoreCase(d.getId(), session.username());
       if (firstTimeForUser) {
         votes.save(new IssueVote(d.getId(), session.username()));
-        d.setUpvotes(d.getUpvotes() + 1);
+        addSupportVote(d, session);
       }
       if (!d.isHasPhoto() && isValidPhoto(r.photoDataUrl())) {
         d.setPhotoDataUrl(r.photoDataUrl());
@@ -248,8 +232,15 @@ public class IssueController {
     } catch (DataIntegrityViolationException ex) { // double-click race
       return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "Vote already recorded."));
     }
-    issue.setUpvotes(issue.getUpvotes() + 1);
+    addSupportVote(issue, session);
     return ResponseEntity.ok(repo.save(issue));
+  }
+
+  private static void addSupportVote(Issue issue, AuthService.Session session) {
+    issue.setUpvotes(issue.getUpvotes() + 1);
+    if ("STAFF".equals(session.role())) {
+      issue.setStaffVotes(issue.getStaffVotes() + 1);
+    }
   }
 
   /** Issue IDs the signed-in user has reported or upvoted, so the UI can disable those buttons. */

@@ -15,8 +15,8 @@ const COPY = {
     DETAILS: ['Your college details', 'Staff use these to reach you about the issues you report.'],
   },
   STAFF: {
-    LOGIN: ['Staff sign in', 'Sign in to pick up issues and update their status.'],
-    REGISTER: ['Request staff access', 'Your request goes to the administrator. You can sign in once it is approved.'],
+    LOGIN: ['Staff sign in', 'Sign in with your enrollment ID and password to pick up issues and update their status.'],
+    REGISTER: ['Create your staff account', 'Register with your enrollment ID and password to pick up issues right away.'],
   },
   ADMIN: {
     LOGIN: ['Admin sign in', 'Use the administrator credentials configured on the backend.'],
@@ -29,7 +29,6 @@ export default function AuthScreen({ api, onAuthenticated, initialError = '' }) 
   const [form, setForm] = useState({ username: '', password: '' })
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState(initialError)
-  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [details, setDetails] = useState(EMPTY_DETAILS)
   const [step, setStep] = useState(1)
@@ -39,13 +38,11 @@ export default function AuthScreen({ api, onAuthenticated, initialError = '' }) 
     setMode('LOGIN')
     setStep(1)
     setError('')
-    setNotice('')
   }
   const switchMode = next => {
     setMode(next)
     setStep(1)
     setError('')
-    setNotice('')
   }
 
   const studentSignup = portal === 'STUDENT' && mode === 'REGISTER'
@@ -53,7 +50,6 @@ export default function AuthScreen({ api, onAuthenticated, initialError = '' }) 
   const submit = async e => {
     e.preventDefault()
     setError('')
-    setNotice('')
     // Student sign-up: step 1 = account, step 2 = college details.
     if (studentSignup && step === 1) {
       setStep(2)
@@ -73,12 +69,6 @@ export default function AuthScreen({ api, onAuthenticated, initialError = '' }) 
           ? { username: form.username.trim(), password: form.password, role: portal, ...(studentSignup ? { profile: details } : {}) }
           : { username: form.username.trim(), password: form.password }),
       })
-      if (res && res.pending) {
-        setMode('LOGIN')
-        setForm({ username: res.username, password: '' })
-        setNotice(res.message)
-        return
-      }
       if (!registering && ((portal === 'ADMIN') !== (res.role === 'ADMIN'))) {
         await api('/auth/logout', { method: 'POST', headers: { 'X-Auth-Token': res.token } })
         throw new Error(portal === 'ADMIN'
@@ -102,7 +92,7 @@ export default function AuthScreen({ api, onAuthenticated, initialError = '' }) 
   const showDetails = studentSignup && step === 2
   const [title, lead] = (showDetails ? COPY.STUDENT.DETAILS : COPY[portal][mode]) || COPY[portal].LOGIN
   const submitLabel = mode === 'REGISTER'
-    ? (portal === 'STAFF' ? 'Send request' : step === 1 ? 'Continue' : 'Create account')
+    ? (studentSignup && step === 1 ? 'Continue' : 'Create account')
     : 'Sign in'
 
   return (
@@ -143,11 +133,11 @@ export default function AuthScreen({ api, onAuthenticated, initialError = '' }) 
               <StudentDetailsFields value={details} onChange={next => { setDetails(next); setError('') }} />
             ) : (<>
             <label className="field">
-              <span className="field-label">Username</span>
+              <span className="field-label">{portal === 'STAFF' ? 'Enrollment ID' : 'Username'}</span>
               <span className="input-wrap">
                 <Icon name="person" />
                 <input required autoFocus minLength={3} autoComplete="username"
-                  placeholder={portal === 'STUDENT' ? 'e.g. your register number' : 'Your username'}
+                  placeholder={portal === 'STUDENT' ? 'e.g. your register number' : portal === 'STAFF' ? 'e.g. your enrollment ID' : 'Your username'}
                   value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} />
               </span>
             </label>
@@ -167,7 +157,6 @@ export default function AuthScreen({ api, onAuthenticated, initialError = '' }) 
             </label>
             </>)}
 
-            {notice && <p className="form-notice" role="status"><Icon name="hourglass-split" />{notice}</p>}
             {error && <p className="form-error" role="alert"><Icon name="alert" />{error}</p>}
 
             <div className="auth-submit">
@@ -188,8 +177,7 @@ export default function AuthScreen({ api, onAuthenticated, initialError = '' }) 
             {portal === 'ADMIN'
               ? <><Icon name="info-circle" />Admin accounts are set up on the server.</>
               : mode === 'LOGIN'
-                ? <>{portal === 'STAFF' ? 'New staff member?' : 'New to Campus Pulse?'}{' '}
-                    <button type="button" onClick={() => switchMode('REGISTER')}>{portal === 'STAFF' ? 'Request access' : 'Create an account'}</button></>
+                ? <>New to Campus Pulse?{' '}<button type="button" onClick={() => switchMode('REGISTER')}>Create an account</button></>
                 : <>Already have an account?{' '}<button type="button" onClick={() => switchMode('LOGIN')}>Sign in</button></>}
           </p>
         </section>

@@ -54,7 +54,6 @@ export default function App() {
 
   const [issues, setIssues] = useState([])
   const [notifications, setNotifications] = useState([])
-  const [staffRequests, setStaffRequests] = useState([])
   const [myVotes, setMyVotes] = useState(() => new Set())
   const [loading, setLoading] = useState(true)
 
@@ -117,16 +116,6 @@ export default function App() {
     }
   }, [admin, authToken, showError])
 
-  const loadStaffRequests = useCallback(async () => {
-    if (!admin) return
-    try {
-      const items = await api('/admin/staff-requests', { headers: { 'X-Auth-Token': authToken } })
-      setStaffRequests(Array.isArray(items) ? items : [])
-    } catch (err) {
-      showError(err.message || 'Unable to load staff requests')
-    }
-  }, [admin, authToken, showError])
-
   const loadMyVotes = useCallback(async () => {
     if (!authToken) {
       setMyVotes(new Set())
@@ -143,14 +132,14 @@ export default function App() {
   useEffect(() => { load() }, [load])
   useEffect(() => { loadMyVotes() }, [loadMyVotes])
 
-  // Everyone gets a quiet background refresh; admins also get notifications and staff requests.
+  // Everyone gets a quiet background refresh; admins also get notifications.
   useEffect(() => {
     if (!authToken) return
-    const refresh = () => { load(); loadNotifications(); loadStaffRequests() }
-    if (admin) { loadNotifications(); loadStaffRequests() }
+    const refresh = () => { load(); loadNotifications() }
+    if (admin) { loadNotifications() }
     const timer = window.setInterval(refresh, 15000)
     return () => window.clearInterval(timer)
-  }, [authToken, admin, load, loadNotifications, loadStaffRequests])
+  }, [authToken, admin, load, loadNotifications])
 
   useEffect(() => {
     if (!authToken) return
@@ -198,7 +187,6 @@ export default function App() {
     setProfileComplete(true)
     setDetailsOpen(false)
     setNotifications([])
-    setStaffRequests([])
     setMyVotes(new Set())
     setNotificationsOpen(false)
     setUserMenuOpen(false)
@@ -262,8 +250,15 @@ export default function App() {
 
   const upvote = async id => {
     try {
-      await api(`/issues/${id}/upvote`, { method: 'POST', headers: { 'X-Auth-Token': authToken } })
-      toast({ tone: 'success', title: 'Thanks for your support', message: `${trackingId(id)} moves up the priority list.`, duration: 3000 })
+      const updated = await api(`/issues/${id}/upvote`, { method: 'POST', headers: { 'X-Auth-Token': authToken } })
+      toast({
+        tone: 'success',
+        title: role === 'STAFF' ? 'Priority increased' : 'Thanks for your support',
+        message: role === 'STAFF' && updated?.priority
+          ? `${trackingId(id)} priority is now ${updated.priority}.`
+          : `${trackingId(id)} moves up the priority list.`,
+        duration: 3000,
+      })
       await Promise.all([load(), loadMyVotes()])
     } catch (err) {
       showError(err.message || 'Failed to upvote issue')
@@ -292,21 +287,6 @@ export default function App() {
     }
   }
 
-  const decideStaffRequest = async (request, action) => {
-    if (action === 'reject') {
-      const ok = await confirm({ title: `Reject ${request.username}?`, message: 'They will not be able to sign in as staff.', confirmLabel: 'Reject request', tone: 'danger', icon: 'person-x' })
-      if (!ok) return
-    }
-    try {
-      await api(`/admin/staff-requests/${request.id}/${action}`, { method: 'POST', headers: { 'X-Auth-Token': authToken } })
-      setStaffRequests(items => items.filter(item => item.id !== request.id))
-      toast({ tone: 'success', title: action === 'approve' ? 'Staff account approved' : 'Request rejected', message: action === 'approve' ? `${request.username} can now sign in as staff.` : request.username, duration: 3500 })
-    } catch (err) {
-      showError(err.message || 'Unable to update the staff request')
-      loadStaffRequests()
-    }
-  }
-
   const markNotificationRead = async notification => {
     try {
       const updated = await api(`/notifications/${notification.id}/read`, { method: 'PATCH', headers: { 'X-Auth-Token': authToken } })
@@ -319,8 +299,9 @@ export default function App() {
   const openNotification = async notification => {
     await markNotificationRead(notification)
     setNotificationsOpen(false)
-    if (notification.issueId == null) goTo('staff')
-    else goTo('reports', { search: trackingId(notification.issueId), highlight: notification.issueId })
+    if (notification.issueId != null) {
+      goTo('reports', { search: trackingId(notification.issueId), highlight: notification.issueId })
+    }
   }
 
   const markAllNotificationsRead = async () => {
@@ -431,7 +412,6 @@ export default function App() {
     ? [
         { id: 'overview', label: 'Overview', icon: 'speedometer2' },
         { id: 'reports', label: 'Reports', icon: 'list-ul', count: issues.length },
-        { id: 'staff', label: 'Staff requests', icon: 'person-plus', count: staffRequests.length, alert: staffRequests.length > 0 },
       ]
     : role === 'STAFF'
       ? [
@@ -450,12 +430,12 @@ export default function App() {
         text: 'Review incoming reports, move them through to resolution and remove duplicates or inappropriate posts.',
         actions: [
           { label: 'Review reports', icon: 'list-ul', primary: true, onClick: () => goTo('reports') },
-          { label: staffRequests.length ? `Staff requests (${staffRequests.length})` : 'Staff requests', icon: 'person-plus', onClick: () => goTo('staff') },
+          { label: 'Overview', icon: 'speedometer2', onClick: () => goTo('overview') },
         ],
         stats: [
           { label: 'Active', value: analytics.active, icon: 'activity' },
           { label: 'Critical', value: analytics.critical, icon: 'exclamation-octagon', tone: analytics.critical ? 'hot' : '' },
-          { label: 'Pending staff', value: staffRequests.length, icon: 'person-plus' },
+          { label: 'Resolved', value: analytics.resolved, icon: 'check2-circle' },
         ],
       }
     : role === 'STAFF'
@@ -624,46 +604,7 @@ export default function App() {
         </section>
 
         {admin && view === 'overview' && (
-          <>
-            {staffRequests.length > 0 && (
-              <button type="button" className="callout" onClick={() => goTo('staff')}>
-                <span className="callout-icon"><Icon name="person-plus" /></span>
-                <span><b>{staffRequests.length} staff account request{staffRequests.length === 1 ? '' : 's'} waiting</b><small>Staff can sign in once you approve them.</small></span>
-                <span className="callout-go">Review<Icon name="arrow-right" /></span>
-              </button>
-            )}
-            <AdminAnalytics analytics={analytics} onOpenIssue={id => goTo('reports', { search: trackingId(id), highlight: id })} />
-          </>
-        )}
-
-        {admin && view === 'staff' && (
-          <section className="card staff-requests view-enter" id="staff-requests" aria-labelledby="staff-requests-title">
-            <div className="section-head">
-              <div>
-                <h2 id="staff-requests-title">Staff account requests{staffRequests.length > 0 && <span className="count-pill">{staffRequests.length}</span>}</h2>
-                <p className="muted">Students can register freely. Staff need your approval before they can sign in.</p>
-              </div>
-            </div>
-            {staffRequests.length === 0 ? (
-              <EmptyState icon="person-check" title="No pending requests">New staff sign-ups will appear here.</EmptyState>
-            ) : (
-              <ul className="request-list">
-                {staffRequests.map((request, idx) => (
-                  <li key={request.id} style={{ '--d': `${idx * 50}ms` }}>
-                    <span className="avatar" aria-hidden="true">{request.username.slice(0, 1).toUpperCase()}</span>
-                    <div className="request-who">
-                      <b>{request.username}</b>
-                      <small>Requested staff access{request.requestedAt ? ` · ${timeAgo(request.requestedAt)}` : ''}</small>
-                    </div>
-                    <div className="request-actions">
-                      <button type="button" className="btn btn-sm btn-approve" onClick={() => decideStaffRequest(request, 'approve')}><Icon name="check" />Approve</button>
-                      <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => decideStaffRequest(request, 'reject')}><Icon name="x" />Reject</button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <AdminAnalytics analytics={analytics} onOpenIssue={id => goTo('reports', { search: trackingId(id), highlight: id })} />
         )}
 
         {['feed', 'mine', 'queue', 'reports'].includes(view) && (

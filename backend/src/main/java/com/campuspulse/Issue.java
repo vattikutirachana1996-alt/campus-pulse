@@ -17,6 +17,7 @@ public class Issue {
   private String photoName;
   private int urgency;
   private int upvotes = 0;
+  private Integer staffVotes = 0;
   private String status = "OPEN";
   private LocalDateTime createdAt = LocalDateTime.now();
   /** Set only in the response to a report that was merged into this existing issue. */
@@ -32,7 +33,7 @@ public class Issue {
     double age = ("RESOLVED".equals(status) || createdAt == null)
         ? 0
         : Math.max(0, Duration.between(createdAt, LocalDateTime.now()).toHours()) * 0.5;
-    return Math.min(100, urgency + upvotes * 5 + age);
+    return Math.min(100, urgency + upvotes * 5 + getStaffVotes() * 20 + age);
   }
   public String getPriority() {
     double s = getScore();
@@ -49,6 +50,7 @@ public class Issue {
   public String getPhotoName() { return photoName; } public void setPhotoName(String v) { photoName = v; }
   public int getUrgency() { return urgency; } public void setUrgency(int v) { urgency = v; }
   public int getUpvotes() { return upvotes; } public void setUpvotes(int v) { upvotes = v; }
+  public int getStaffVotes() { return staffVotes == null ? 0 : staffVotes; } public void setStaffVotes(int v) { staffVotes = v; }
   public String getStatus() { return status; } public void setStatus(String v) { status = v; }
   public LocalDateTime getCreatedAt() { return createdAt; }
   public boolean isHasPhoto() { return photoDataUrl != null && !photoDataUrl.isBlank(); }

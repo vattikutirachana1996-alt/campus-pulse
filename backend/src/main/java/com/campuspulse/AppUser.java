@@ -14,7 +14,7 @@ public class AppUser {
   private String passwordHash;
   @Column(nullable = false)
   private String role;
-  /** ACTIVE, PENDING (staff awaiting admin approval) or REJECTED. Null = account created before approvals existed = ACTIVE. */
+  /** Account status (ACTIVE). Kept for existing database compatibility. */
   private String status;
   private LocalDateTime createdAt;
 
@@ -31,7 +31,7 @@ public class AppUser {
     this.username = username;
     this.passwordHash = passwordHash;
     this.role = role;
-    this.status = "STAFF".equals(role) ? "PENDING" : "ACTIVE";
+    this.status = "ACTIVE";
     this.createdAt = LocalDateTime.now();
   }
 

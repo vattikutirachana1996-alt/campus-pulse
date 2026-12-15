@@ -28,10 +28,6 @@ public class NotificationService {
     save("DUPLICATE_REPORT", message, issue.getId());
   }
 
-  public void staffRequested(AppUser user) {
-    save("STAFF_REQUEST", "New staff account request from " + user.getUsername() + ".", null);
-  }
-
   public void statusChanged(Issue issue, String previousStatus, String newStatus, String actor) {
     String message = trackingId(issue.getId()) + " status changed from "
         + previousStatus.replace('_', ' ') + " to " + newStatus.replace('_', ' ')
