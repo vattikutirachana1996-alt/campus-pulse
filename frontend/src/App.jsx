@@ -9,7 +9,7 @@ import {
   greeting, timeAgo, trackingId, useConfirm, useDismiss, useScrolled, useToasts,
 } from './ui.jsx'
 
-const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '') + '/api'
+const API_BASE = (import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_URL || 'https://campus-pulse-backend-obb0.onrender.com').replace(/\/$/, '') + '/api'
 const AUTH_TOKEN_KEY = 'campuspulse_auth_token'
 const ROLE_STORAGE_KEY = 'campuspulse_role'
 const USERNAME_STORAGE_KEY = 'campuspulse_username'
