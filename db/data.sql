@@ -123,7 +123,8 @@ CREATE TABLE public.issue (
     status character varying(255),
     title character varying(255),
     upvotes integer NOT NULL,
-    urgency integer NOT NULL
+    urgency integer NOT NULL,
+    staff_votes integer
 );
 
 
@@ -177,6 +178,33 @@ COPY public.admin_notifications (id, created_at, issue_id, message, is_read, typ
 4	2026-12-13 00:16:21.340297	1	CP-000001 status changed from IN PROGRESS to OPEN by staff1.	t	STATUS_CHANGED
 5	2026-12-13 00:16:36.760111	1	CP-000001 status changed from OPEN to IN PROGRESS by staff1.	t	STATUS_CHANGED
 6	2026-12-13 00:16:39.360699	1	CP-000001 status changed from IN PROGRESS to OPEN by staff1.	t	STATUS_CHANGED
+7	2026-12-14 12:37:12.32346	2	New complaint CP-000002: Wi-Fi not working in lab	f	NEW_ISSUE
+8	2026-12-14 12:37:12.380427	2	CP-000002 status changed from OPEN to IN PROGRESS by adminn.	f	STATUS_CHANGED
+9	2026-12-13 11:24:12.389437	3	New complaint CP-000003: Projector not working	f	NEW_ISSUE
+10	2026-12-15 10:11:12.407724	4	New complaint CP-000004: Water leakage near washroom	f	NEW_ISSUE
+11	2026-12-09 14:58:12.437943	5	New complaint CP-000005: Dustbins overflowing	f	NEW_ISSUE
+12	2026-12-09 14:58:12.453496	5	CP-000005 status changed from OPEN to IN PROGRESS by adminn.	f	STATUS_CHANGED
+13	2026-12-09 14:58:12.460834	5	CP-000005 status changed from IN PROGRESS to RESOLVED by adminn.	f	STATUS_CHANGED
+14	2026-12-14 13:45:12.469709	6	New complaint CP-000006: Exposed electrical wires	f	NEW_ISSUE
+15	2026-12-14 13:45:12.526795	6	CP-000006 status changed from OPEN to IN PROGRESS by adminn.	f	STATUS_CHANGED
+16	2026-12-12 12:32:12.547895	7	New complaint CP-000007: Fan not working in hostel room	f	NEW_ISSUE
+17	2026-12-11 11:19:12.581652	8	New complaint CP-000008: Mess food quality	f	NEW_ISSUE
+18	2026-12-06 10:06:12.599776	9	New complaint CP-000009: Lab computers very slow	f	NEW_ISSUE
+19	2026-12-06 10:06:12.605106	9	CP-000009 status changed from OPEN to IN PROGRESS by adminn.	f	STATUS_CHANGED
+20	2026-12-06 10:06:12.614613	9	CP-000009 status changed from IN PROGRESS to RESOLVED by adminn.	f	STATUS_CHANGED
+21	2026-12-10 14:53:12.62265	10	New complaint CP-000010: Lights flickering in corridor	f	NEW_ISSUE
+22	2026-12-13 13:40:12.629654	11	New complaint CP-000011: No drinking water in cooler	f	NEW_ISSUE
+23	2026-12-13 13:40:12.650829	11	CP-000011 status changed from OPEN to IN PROGRESS by adminn.	f	STATUS_CHANGED
+24	2026-12-08 12:27:12.65899	12	New complaint CP-000012: Library Wi-Fi very slow	f	NEW_ISSUE
+25	2026-12-05 11:14:12.674005	13	New complaint CP-000013: Auditorium seats dirty	f	NEW_ISSUE
+26	2026-12-05 11:14:12.678651	13	CP-000013 status changed from OPEN to IN PROGRESS by adminn.	f	STATUS_CHANGED
+27	2026-12-05 11:14:12.683931	13	CP-000013 status changed from IN PROGRESS to RESOLVED by adminn.	f	STATUS_CHANGED
+28	2026-12-07 11:01:12.691459	14	New complaint CP-000014: Gym equipment broken	f	NEW_ISSUE
+29	2026-12-15 14:48:12.707591	15	New complaint CP-000015: Broken staircase railing	f	NEW_ISSUE
+30	2026-12-12 13:35:12.733152	16	New complaint CP-000016: Bathroom tap leaking in hostel	f	NEW_ISSUE
+31	2026-12-03 12:22:12.740799	17	New complaint CP-000017: Whiteboard markers not available	f	NEW_ISSUE
+32	2026-12-03 12:22:12.7452	17	CP-000017 status changed from OPEN to IN PROGRESS by adminn.	f	STATUS_CHANGED
+33	2026-12-03 12:22:12.750154	17	CP-000017 status changed from IN PROGRESS to RESOLVED by adminn.	f	STATUS_CHANGED
 \.
 
 
@@ -188,6 +216,11 @@ COPY public.app_users (id, block, created_at, department, floor, mobile, passwor
 1	CSE Block & CS Labs	\N	Information Technology	1st floor	9876500001	$2a$10$UVc2fGyA.M4OOWIvI06Z6O/Mnrv.KgYNXEa6Iy8rwX.IuZ37sXwGK	STUDENT	42110101	B	\N	student1
 2	\N	\N	\N	\N	\N	$2a$10$o0J0VJ3If7LbAJ/oT/lWtuZbbAzvRypyb/MXNyD3Mn0FO6v16Oc7S	STAFF	\N	\N	\N	staff1
 3	\N	2026-12-12 23:52:13.81317	\N	\N	\N	$2a$10$SuERthqpZj4Xhrm86o.lM.MwEX0irm/sPslavDypMhLRzozVHnNcK	STAFF	\N	\N	ACTIVE	staff2
+4	CSE Block & CS Labs	2026-12-15 16:03:11.887995	Computer Science and Engineering	2nd floor	9840100201	$2a$10$4nhKc5JiWuzr3zrhyMAZJ.qHiMIVCzCh/q6Y9ImW.AA3NX0aouqOq	STUDENT	42110201	A	ACTIVE	arjun.k
+5	IT Block & Labs	2026-12-15 16:03:12.018118	Information Technology	1st floor	9840100202	$2a$10$wcslnRDpXBgh2X0gqcn2VOPUSbSLQRIbt3hYxvT.TDIpHsUFcnyEC	STUDENT	42110202	B	ACTIVE	priya.s
+6	ECE Block & Labs	2026-12-15 16:03:12.1058	Electronics and Communication Engineering	3rd floor	9840100203	$2a$10$rmgaw0EIA6NVToR7/vj8IeXA6IvoxBa5yw.SpNYTgWElME2qldWCy	STUDENT	42110203	C	ACTIVE	rahul.m
+7	Class Room Block 5 (CRB 5)	2026-12-15 16:03:12.191769	Computer Science and Engineering (AI & ML)	Ground floor	9840100204	$2a$10$K5Ial5sZV8jz9KyzrL7fmeT4YbhxwxQ0t57CW/uZMePN8KdR9oCx6	STUDENT	42110204	A	ACTIVE	sneha.r
+8	EEE Block & Labs	2026-12-15 16:03:12.275895	Electrical and Electronics Engineering	1st floor	9840100205	$2a$10$To1YRyVbWMQkCseaW6TLMOnVm02mYElIY5ylUhFJ8rNGBaqBsAt2e	STUDENT	42110205	D	ACTIVE	karthik.v
 \.
 
 
@@ -195,8 +228,24 @@ COPY public.app_users (id, block, created_at, department, floor, mobile, passwor
 -- Data for Name: issue; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.issue (id, category, created_at, description, location, photo_data_url, photo_name, reported_by, status, title, upvotes, urgency) FROM stdin;
-1	CLEANLINESS	2026-12-13 00:15:08.789918	bad smell	Class Room Block 8 (CRB 8) — 2nd Floor	\N	\N	student1	OPEN	Washroom needs cleaning	1	10
+COPY public.issue (id, category, created_at, description, location, photo_data_url, photo_name, reported_by, status, title, upvotes, urgency, staff_votes) FROM stdin;
+1	CLEANLINESS	2026-12-13 00:15:08.789918	bad smell	Class Room Block 8 (CRB 8) — 2nd Floor	\N	\N	student1	OPEN	Washroom needs cleaning	1	10	\N
+10	ELECTRICAL	2026-12-10 14:53:12.621218	Tube lights in the corridor keep flickering in the evening.	Class Room Block 3 (CRB 3) — 1st Floor	\N	\N	sneha.r	OPEN	Lights flickering in corridor	0	10	0
+11	WATER	2026-12-13 13:40:12.628377	The drinking water cooler is empty and not working since morning.	Central Library (Ground Floor)	\N	\N	karthik.v	IN_PROGRESS	No drinking water in cooler	2	20	0
+12	INTERNET	2026-12-08 12:27:12.657356	Internet in the digital library is too slow to open journals.	Central Library (1st Floor / Digital Library)	\N	\N	arjun.k	OPEN	Library Wi-Fi very slow	1	10	0
+2	INTERNET	2026-12-14 12:37:12.318985	Wi-Fi keeps disconnecting in the lab, we cannot submit assignments online.	CSE Block & CS Labs — 2nd Floor	\N	\N	arjun.k	IN_PROGRESS	Wi-Fi not working in lab	3	20	0
+3	ELECTRICAL	2026-12-13 11:24:12.387711	The projector in the classroom does not turn on, lectures are delayed every day.	IT Block & Labs — 1st Floor	\N	\N	priya.s	OPEN	Projector not working	1	20	0
+4	WATER	2026-12-15 10:11:12.406272	Water is leaking from the pipe near the washroom and the floor is slippery.	ECE Block & Labs — 3rd Floor	\N	\N	rahul.m	OPEN	Water leakage near washroom	2	30	0
+5	CLEANLINESS	2026-12-09 14:58:12.436173	Dustbins near the classrooms have not been cleared for two days and it smells bad.	Class Room Block 5 (CRB 5) — Ground Floor	\N	\N	sneha.r	RESOLVED	Dustbins overflowing	1	10	0
+6	SAFETY	2026-12-14 13:45:12.468359	Exposed live wires near the switch board in the corridor. This is dangerous, someone may get a shock.	EEE Block & Labs — 1st Floor	\N	\N	karthik.v	IN_PROGRESS	Exposed electrical wires	4	10	0
+7	HOSTEL	2026-12-12 12:32:12.544683	The ceiling fan in my hostel room stopped working, it is very hot at night.	Dr. MGR Illam (Boys Hostel)	\N	\N	arjun.k	OPEN	Fan not working in hostel room	1	20	0
+8	HOSTEL	2026-12-11 11:19:12.578266	Food served in the mess is cold and the quality has dropped this week.	Girls Mess Hall	\N	\N	priya.s	OPEN	Mess food quality	1	10	0
+9	ACADEMIC	2026-12-06 10:06:12.598573	Most computers in the lab are very slow and some do not boot at all.	Class Room Block 8 (CRB 8) — 2nd Floor	\N	\N	rahul.m	RESOLVED	Lab computers very slow	0	10	0
+13	CLEANLINESS	2026-12-05 11:14:12.672946	Seats and floor in the auditorium are dusty after the last event.	Central Auditorium (Building 5)	\N	\N	priya.s	RESOLVED	Auditorium seats dirty	0	10	0
+14	GENERAL	2026-12-07 11:01:12.69021	The treadmill and one bench in the gym are broken.	Dr. M. Gopalakrishnan Indoor Court & Gym	\N	\N	rahul.m	OPEN	Gym equipment broken	1	20	0
+15	SAFETY	2026-12-15 14:48:12.706325	The staircase railing is broken and loose, students could fall.	Class Room Block 12 (CRB 12) — 2nd Floor	\N	\N	sneha.r	OPEN	Broken staircase railing	2	20	0
+16	HOSTEL	2026-12-12 13:35:12.731754	The bathroom tap is leaking continuously and wasting water.	Col. Dr. Jeppiaar Illam (Boys Hostel)	\N	\N	karthik.v	OPEN	Bathroom tap leaking in hostel	0	30	0
+17	ACADEMIC	2026-12-03 12:22:12.739262	There are no markers in the classroom, teachers have to borrow from other rooms.	Class Room Block 1 (CRB 1) — Ground Floor	\N	\N	arjun.k	RESOLVED	Whiteboard markers not available	0	10	0
 \.
 
 
@@ -207,6 +256,41 @@ COPY public.issue (id, category, created_at, description, location, photo_data_u
 COPY public.issue_votes (id, issue_id, username) FROM stdin;
 2	1	staff1
 1	1	student1
+3	2	arjun.k
+4	2	priya.s
+5	2	sneha.r
+6	2	rahul.m
+7	3	priya.s
+8	3	arjun.k
+9	4	rahul.m
+10	4	karthik.v
+11	4	sneha.r
+12	5	sneha.r
+13	5	arjun.k
+14	6	karthik.v
+15	6	rahul.m
+16	6	priya.s
+17	6	arjun.k
+18	6	sneha.r
+19	7	arjun.k
+20	7	karthik.v
+21	8	priya.s
+22	8	sneha.r
+23	9	rahul.m
+24	10	sneha.r
+25	11	karthik.v
+26	11	priya.s
+27	11	arjun.k
+28	12	arjun.k
+29	12	rahul.m
+30	13	priya.s
+31	14	rahul.m
+32	14	karthik.v
+33	15	sneha.r
+34	15	priya.s
+35	15	karthik.v
+36	16	karthik.v
+37	17	arjun.k
 \.
 
 
@@ -214,28 +298,28 @@ COPY public.issue_votes (id, issue_id, username) FROM stdin;
 -- Name: admin_notifications_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.admin_notifications_id_seq', 6, true);
+SELECT pg_catalog.setval('public.admin_notifications_id_seq', 33, true);
 
 
 --
 -- Name: app_users_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.app_users_id_seq', 3, true);
+SELECT pg_catalog.setval('public.app_users_id_seq', 8, true);
 
 
 --
 -- Name: issue_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.issue_id_seq', 1, true);
+SELECT pg_catalog.setval('public.issue_id_seq', 17, true);
 
 
 --
 -- Name: issue_votes_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.issue_votes_id_seq', 2, true);
+SELECT pg_catalog.setval('public.issue_votes_id_seq', 37, true);
 
 
 --

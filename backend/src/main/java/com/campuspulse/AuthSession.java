@@ -3,7 +3,7 @@ package com.campuspulse;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
-/** A login token stored in H2 so that sign-ins survive a backend restart. */
+/** A login token stored in the database so that sign-ins survive a backend restart. */
 @Entity
 @Table(name = "auth_sessions")
 public class AuthSession {
