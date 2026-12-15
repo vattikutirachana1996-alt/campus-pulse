@@ -1,0 +1,57 @@
+services:
+  - type: web
+    name: campus-pulse-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: oregon
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: DB_HOST
+        fromDatabase:
+          name: campus-pulse-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: campus-pulse-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: campus-pulse-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: campus-pulse-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: campus-pulse-db
+          property: password
+      - key: CAMPUSPULSE_ADMIN_USER
+        value: admin
+      - key: CAMPUSPULSE_ADMIN_PASS
+        generateValue: true
+
+  - type: web
+    name: campus-pulse-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE
+        fromService:
+          name: campus-pulse-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+
+databases:
+  - name: campus-pulse-db
+    databaseName: campuspulse
+    user: campuspulse
+    postgresMajorVersion: '16'
+    region: oregon
+    plan: free
+    ipAllowList: []
