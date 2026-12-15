@@ -85,6 +85,7 @@ Only change a port if another program on your machine already uses it. The setti
 **"Port 5432 ... already allocated"** when starting the database: a PostgreSQL is already installed on your machine. Add `DB_PORT=5433` to `.env`, then run `docker compose up -d` and restart the backend.
 
 ## Deploy to Render (demo)
+**Live Website:** [https://campus-pulse-hmit.onrender.com](https://campus-pulse-hmit.onrender.com)
 
 The root `render.yaml` Blueprint creates a Spring Boot API and a private PostgreSQL database. The frontend remains a separate Render static site. The backend uses Render's `PORT`; no local `.env` values are included.
 
